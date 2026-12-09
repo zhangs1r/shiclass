@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>隐私保护云端 MPC(2/2)：隐私度量的两条证明与四旋翼验证 · 施老师大课堂</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Serif+SC:wght@600;700;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+
+<link rel="stylesheet" href="assets/shiclass.css">
+
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.10/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.10/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.10/dist/contrib/auto-render.min.js"
+  onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]});"></script>
+</head>
+<body>
+<div class="page">
+
+  <div class="hero">
+    <div class="eyebrow">研讨会系列 · 系列37 · 组内分享（钱李翔）</div>
+    <h1>隐私保护云端 MPC(2/2)：隐私度量的两条证明与四旋翼验证</h1>
+    <p class="subtitle">上一讲把 P-1 搬进掩码坐标，证到「同解」为止。可同解只说明云端算得对，不说明它看不出来。这一讲要回答的是另一半：给定它看到的 $\bar{x}_{[0,\kappa]}$、$\bar{u}_{[0,\kappa]}$ 和整只打过掩码的模型，它到底还能不能反推出真值？论文的答案不是「很难」，而是「候选解有无穷多个、而且彼此可以差得任意远」。这两句话就是本讲的全部内容，也是这篇 Automatica 文章唯一真正属于自己的东西。</p>
+    <div class="hero-meta">
+      <span>📅 2026-11-28</span>
+      <span>🎙️ 组内分享 · 钱李翔</span>
+      <span>📚 论文：Privacy-preserving nonlinear cloud-based model predictive control via affine masking（Automatica 171 (2025) 111939）</span>
+    </div>
+  </div>
+
+  <div class="lead-grid">
+    <div class="callout">
+      <h4>🎯 学完本节，你应能</h4>
+      <ul>
+        <li>说清为什么 Lemma 1 的「等价」对隐私<strong>一点忙都帮不上</strong>，而且它和隐私证明用的是同一台机器、朝着相反方向</li>
+        <li>逐项读出候选集 $\Delta_{\bar{\Omega}}$ 定义里那个 $\exists$ 的含义，并解释为什么连系统 $\Omega$ 本身都在变</li>
+        <li>解释直径 $\operatorname{Diam}$ 为什么用<strong>逐坐标最小差</strong>而不是最大差，并给出一个「最大差很大、最小差为零」的反例</li>
+        <li>完整复述证明（一）的三步：造钥匙、造世界、验闭环，并指出它<strong>没有用到 $f$、$g$ 的任何性质</strong></li>
+        <li>讲清证明（二）如何把轨迹差拆成「$t$ 的差」与「$P$ 的差」两项，以及 $\sup$ 为什么是 $\infty$、$\inf$ 为什么有界</li>
+        <li>画出输出反馈的六步数据流，说清握手那 14 个量各自为什么必须在场，以及 $\bar{H}=P_{x}HP_{y}^{-1}$ 在消掉什么</li>
+        <li>读出四旋翼对比表里三个数字的真实含义，并说明「Method 2 与 Proposed 的差距是改进而不是换代」</li>
+        <li>如实交代图六那个未解问题，以及老师当场布置的复现任务</li>
+      </ul>
+    </div>
+    <div class="callout">
+      <h4>🔑 核心思想</h4>
+      <p>这篇论文对「隐私」的定义是<strong>纯几何的、纯集合论的</strong>：攻击者手里不是一个数，是一整个集合；保护得好不好，看这个集合<strong>有多大</strong>（基数）和<strong>有多散</strong>（直径）。它没有用信息论、没有用熵、没有用互信息——因为一旦用那些，就得假设攻击者的先验分布，而这篇论文假设攻击者什么都不先验知道（Assumption 1）。</p>
+      <p>这个选择的代价极大。好处是证明干净得惊人：只要掩码是仿射且可逆，你换一组 $(P',t')$ 就能造出一个<strong>与观测完全兼容的平行世界</strong>，而这样的 $(P',t')$ 有连续统多个。坏处是：这个论证从头到尾只用到了「仿射可逆」四个字，<strong>它证明了表述不唯一，却没有证明信息不可推断</strong>。本讲后半段的全部批评——相似变换保极点零点、差分把 $t$ 消掉、$f$ 和 $g$ 像摆设——都是从这一句长出来的。</p>
+    </div>
+  </div>
+
+  <div class="toc">
+    <h3>📖 目录</h3>
+    <ul>
+      <li><a href="#sec1">1. 上一讲把「等价」证完了，这一讲要证「看不出来」</a></li>
+      <li><a href="#sec2">2. 隐私度量：攻击者手里剩下的是一整个候选集（slide 10）</a></li>
+      <li><a href="#sec3">3. 证明（一）：拿另一把钥匙，开同一把锁（slide 11–12）</a></li>
+      <li><a href="#sec4">4. 证明（二）：直径为什么也是无穷（slide 14）</a></li>
+      <li><a href="#sec5">5. 输出反馈：连观测器一起搬进掩码坐标（slide 15）</a></li>
+      <li><a href="#sec6">6. 四旋翼仿真：三个数字，和一张对不上的图（slide 16）</a></li>
+      <li><a href="#sec7">7. 现场：三种方案的分野与四条被承认的局限</a></li>
+      <li><a href="#sec8">8. 两段问答：攻击者 B 是谁，以及「被偷了多少你外面不知道」</a></li>
+      <li><a href="#sec9">9. 收口：四条贡献与四道裂缝</a></li>
+      <li><a href="#quiz">📝 练习与自测</a></li>
+    </ul>
+  </div>
+
+  <div id="sec1" class="section-card">
+    <h2>1. 上一讲把「等价」证完了，这一讲要证「看不出来」</h2>
+    <p>先把上一讲的终点摆在这里，因为这一讲的起点就压在它上面。上一讲走完的是这么一条链：原始 MPC 问题 P-1 有非线性动态 $x_{i+1|k}=f(x_{i|k})+g(x_{i|k})u_{i|k}$、一般二次代价、状态与输入约束；对它施加仿射掩码 $\bar{x}(k)=P_{x}(x(k)+t_{x})$、$\bar{u}(k)=P_{u}(u(k)+t_{u})$，把动态、代价的六个系数、三个约束集全部改写成带横线的版本，得到 P-2；然后证明<strong>Lemma 1</strong>——P-2 的极小点 $\bar{U}^{*}_{k}$ 经 $u=P_{u}^{-1}\bar{u}-t_{u}$ 逆映射回去，就是 P-1 的极小点。</p>
+    <p>这一步很漂亮，但它的结论必须读得极准。<strong>Lemma 1 说的是「存在一个明确的逆映射，把两边的最优解一一对上」</strong>。它是一个关于<em>对应关系</em>的陈述：给定 $\bar{u}^{*}$，你就知道 $u^{*}$ 是什么。请注意这句话对谁最有利——对攻击者最有利。因为攻击者如果知道 $(P,t)$，他要做的正是同一个逆映射。换句话说：<strong>等价性证明与隐私性证明用的是同一台机器，只是方向相反。</strong>前者替你证明「云端算出来的解能用」，后者要证明「云端算不出你的真值」。同一台机器不可能同时干这两件事。</p>
+
+    <h3>1.1 同解 ≠ 不可反推</h3>
+    <p>把两件事分开写会清楚得多：</p>
+    <table>
+      <thead><tr><th>要证的东西</th><th>数学形态</th><th>它保证什么</th><th>它不保证什么</th></tr></thead>
+      <tbody>
+        <tr><td>等价性（Lemma 1，上一讲）</td><td>$\bar{U}^{*}_{k}\leftrightarrow U^{*}_{k}$ 一一对应，代价同值</td><td>云端解 P-2 得到的控制，本地解码后<strong>就是</strong> P-1 的最优控制</td><td>不保证云端从 $\bar{x},\bar{u}$ 反推不出 $x,u$</td></tr>
+        <tr><td>隐私性（本讲，Theorem 1/2）</td><td>候选集 $|\Delta|=\infty$ 且 $\operatorname{Diam}=\infty$</td><td>给定观测，与观测兼容的 $(x,u,\Omega)$ 有<strong>无穷多组</strong>，且彼此可以任意远</td><td>不保证攻击者不做额外推断（见第 2 节末尾）</td></tr>
+      </tbody>
+    </table>
+    <p>第二行那个「不保证」是这篇论文最要紧的一道缝，第 9 节会把它列为裂缝一。但先把正面的事讲完：本讲的判据不是「攻击者<strong>能不能解对</strong>」，而是「攻击者<strong>能不能唯一确定</strong>」。这两个问题的答案可以完全相反——上一讲证明了「解是唯一的、且可以精确还原」，这一讲要证明「真值是<strong>不</strong>唯一的、且范围无界」。它们并不矛盾，因为它们说的不是同一个对象：前者说的是<em>从问题到解</em>的映射，后者说的是<em>从观测到问题</em>的映射（逆问题）。前者良定，后者不良定，这正是隐私的空间。</p>
+
+    <div class="callout callout-key">
+      <h4>🔑 一句话把本讲立起来</h4>
+      <p>隐私不是「藏起来」，而是<strong>让逆问题没有唯一解</strong>。云端可以完美地解出它看到的那个问题——它只是永远不知道它解的到底是哪一个真实世界。</p>
+    </div>
+
+    <h3>1.2 威胁模型：两种人，一个假设</h3>
+    <p>上一讲介绍过的两类攻击者，在本讲会反复回来，所以再钉一遍：</p>
+    <table>
+      <thead><tr><th>攻击者</th><th>位置</th><th>能力</th><th>本讲在哪用到</th></tr></thead>
+      <tbody>
+        <tr><td><strong>A · 外部窃听者</strong></td><td>信道旁路</td><td>被动截获报文；可以长期监听、攒够样本再慢慢反推状态与输入</td><td>第 8 节（现场提问的对象）</td></tr>
+        <tr><td><strong>B · 诚实但好奇的云</strong>（honest but curious）</td><td>计算方</td><td>按协议执行，但能看到全部中间数据：模型、代价、约束，以及每一步的状态与解</td><td>第 2–6 节（全部证明都对着它）</td></tr>
+      </tbody>
+    </table>
+    <p>而整篇论文的安全支柱是<strong>假设 1</strong>：外部窃听者与不可信云端<strong>只能拿到交换的 $\bar{x}(k)$、$\bar{u}(k)$，对系统动态、仿射方案与 $(P,t)$ 没有任何先验知识</strong>。请把这句话读三遍，因为本讲后面所有的「无穷」，全部是<em>在这个假设之下</em>的无穷。假设 1 一松，证明就松。</p>
+
+    <div class="callout callout-note">
+      <h4>📝 转写勘误与记法说明</h4>
+      <p>术语以 PPT 版面文字与论文原文为准。本讲涉及的后半段转写（约第 300–394 条）口语密度很高，专名错得集中，这里一次列全，正文不再逐处重复：</p>
+      <table>
+        <thead><tr><th>转写里出现的写法</th><th>应为</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td>延码 / 掩码</td><td>掩码（masking）</td><td>同一个词的两种转写，正文统一写「掩码」</td></tr>
+          <tr><td>四选一</td><td>四旋翼</td><td>「因为它是四选一嘛，四个输入」——指四旋翼飞行器的四个旋翼输入</td></tr>
+          <tr><td>几点和零点</td><td>极点与零点</td><td>poles and zeros；相似变换下的谱不变量</td></tr>
+          <tr><td>PS、PU</td><td>$P_{x}$、$P_{u}$</td><td>掩码矩阵，转写按字母读音记成了 PS / PU</td></tr>
+          <tr><td>UK</td><td>$u(k)$</td><td>「它可以传给你错的 UK」指下行控制量</td></tr>
+          <tr><td>肯提纽斯</td><td>continuous（连续）</td><td>老师翻论文时问 $f$、$g$ 有没有连续性、凸性一类要求</td></tr>
+          <tr><td>抽条</td><td>（口语，非术语）</td><td>形容轨迹被压扁、畸变；正文保留原话并加引号</td></tr>
+          <tr><td>Curious</td><td>honest but curious</td><td>密码学标准表述：诚实执行协议，但尽力窥探</td></tr>
+        </tbody>
+      </table>
+      <p><strong>记法</strong>：$\Omega$ 指「原始问题」这一整包东西（动态、代价、约束集）；带横线的 $\bar{\Omega}$ 是它的掩码像；带撇的 $\Omega'$、$P'_{x}$、$t'_{x}$ 是<strong>伪造</strong>的那一套；$\kappa$ 是攻击者已观测到的步数上界；$(P,t)$ 是四个对象的合称 $\{P_{x},t_{x},P_{u},t_{u}\}$（输出反馈时再加上 $\{P_{y},t_{y}\}$）。</p>
+    </div>
+  </div>
+
+  <div id="sec2" class="section-card">
+    <h2>2. 隐私度量：攻击者手里剩下的是一整个候选集（slide 10）</h2>
+    <p>度量这一页只有两个公式，但它是全篇最需要「读慢一点」的一页。第一句就定了调子：<strong>已知 $(\bar{\Omega},\bar{x}_{[0,\kappa]},\bar{u}_{[0,\kappa]})$，求 $(\Omega,x_{[0,\kappa]},u_{[0,\kappa]})$ 的可能取值范围。</strong>注意这不是一个求解问题，是一个<em>求集合</em>的问题。攻击者永远解不出一个点，他能拿到的最好结果是一片区域。</p>
+
+    <div class="formula-box">
+      $$\Delta_{\bar{\Omega}}\left(\bar{x}_{[0,\kappa]}, \bar{u}_{[0,\kappa]}\right) = \left\{\, x_{[0,\kappa]},\, u_{[0,\kappa]} \; : \; \exists\, (P_{x}, t_{x}, P_{u}, t_{u}) \text{ 与 } \Omega \right.$$
+      $$\left. \text{ 使得 } \ \bar{x}(k) = P_{x}(x(k) + t_{x}),\ \ \bar{u}(k) = P_{u}(u(k) + t_{u}),\ \ \Omega \to \bar{\Omega},\ \text{ 且 } (x,u) \text{ 是 } \Omega \text{ 的解} \right\}$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">式 (1)　候选集 $\Delta_{\bar{\Omega}}$ 的定义（slide 10）。左边是攻击者已知的，右边是攻击者想知道的；中间那个 $\exists$ 是整条定义的灵魂。</p>
+    </div>
+
+    <h3>2.1 逐项读这个定义</h3>
+    <p>四件事值得停下来：</p>
+    <ol>
+      <li><strong>已知的是「整只模型 + 一段观测」。</strong>$\bar{\Omega}$ 不是只有几个参数，而是文首那份 14 项握手清单的全部内容（$\bar{f},\bar{g},\bar{Q},\bar{q},\bar{R},\bar{r},\bar{Q}_{f},\bar{q}_{f},\bar{\mathcal{X}},\bar{\mathcal{U}},\bar{\mathcal{X}}_{f}$，输出反馈时再加 $\bar{H},\bar{C},\bar{\sigma}_{y}$）。云端拿到的是<em>一整个可以独立求解的 MPC 问题</em>，加上一条与它完全一致的轨迹。</li>
+      <li><strong>未知的是「轨迹 + 系统」。</strong>注意量词后面挂的是 $\Omega$，不只是 $(x,u)$。也就是说：<strong>连「这个被控对象到底是什么」都不确定</strong>。这一点常被忽略，但它比「状态不确定」强得多——即便攻击者猜中了某一条轨迹，他也无法确认生成这条轨迹的动态是哪一组 $(f,g)$。</li>
+      <li><strong>量词是 $\exists$，不是 $\forall$。</strong>只要<em>存在</em>一组 $(P,t)$ 和一个 $\Omega$ 能解释掉全部观测，这对 $(x,u)$ 就有资格进候选集。攻击者没有任何办法把它踢出去——因为它与观测<strong>完全兼容</strong>。这就是「不可区分」的严格含义：不是「看起来不像」，而是「没有任何观测能把它排除」。</li>
+      <li><strong>约束是「$\Omega$ 的解」。</strong>进来的不是任意一对轨迹，而是必须满足那组伪造动态、并让那组伪造代价取到极小的轨迹。这一条保证了候选集里的每个元素都是<em>有来历的</em>，不是随手编的。</li>
+    </ol>
+
+    <div class="callout callout-intuition">
+      <h4>💡 一个类比：嫌疑犯名单</h4>
+      <p>隐私保护得好，相当于警方手里有一份<strong>无法排除</strong>的嫌疑犯名单。名单上每个人都能完整解释现场所有证据，而且每个人的口供都对得上。名单越长（基数）、名单上的人彼此差别越大（直径），真凶就越藏得住。</p>
+      <p>反过来，最糟的情况不是「名单只有一个人」，而是「名单有一百个人，但一百个人的身高体重全一样，只有身份证号不同」——那种名单等于没有。这就是为什么光有「基数无穷」不够，还必须有「直径无穷」。这个类比只能帮到这一步：真实攻击者还会用名单之外的先验（比如「人不会瞬移」），而 Assumption 1 恰好把这些先验全部关掉了。</p>
+    </div>
+
+    <h3>2.2 直径：为什么是「逐坐标最小差」</h3>
+    <p>把轨迹对拼成一个长向量，再定义两个向量之间的「距离」。注意这里的定义与通常的距离完全不同：</p>
+
+    <div class="formula-box">
+      $$w = \begin{bmatrix} x_{[0,\kappa]} \\ u_{[0,\kappa]} \end{bmatrix} \in \mathbb{R}^{(n+m)(\kappa+1)}, \qquad |w - w'|_{\min} = \min_{1 \le l \le (n+m)(\kappa+1)} \left| w_{l} - w'_{l} \right|$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">式 (2)　把 $\kappa+1$ 步的状态与输入拼成一个 $(n+m)(\kappa+1)$ 维向量，然后<strong>取各坐标差的绝对值里最小的那个</strong>。注意是 min，不是 max，也不是二范数。</p>
+    </div>
+
+    <div class="formula-box">
+      $$\operatorname{Diam}_{\Delta_{\bar{\Omega}}}\left(\bar{x}_{[0,\kappa]}, \bar{u}_{[0,\kappa]}\right) = \sup_{w,\, w' \in \Delta_{\bar{\Omega}}\left(\bar{x}_{[0,\kappa]}, \bar{u}_{[0,\kappa]}\right)} |w - w'|_{\min}$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">式 (3)　集合的直径：在候选集里挑<strong>最「分得开」的一对</strong>，量它们的最小坐标差。上确界取在集合内部，不是取在全空间。</p>
+    </div>
+
+    <p>把式 (2) 与式 (3) 连起来读，$\operatorname{Diam}=\infty$ 的含义就非常具体了：<strong>对任意大的 $M$，候选集里都存在一对轨迹，它们在每一个时刻、每一个坐标上都至少相差 $M$。</strong>不是「有一个坐标差得远」，而是「所有坐标统统差得远」。</p>
+
+    <h3>2.3 用 min 而不用 max：这是全篇最精妙的一处设计</h3>
+    <p>第一反应通常是：直径不是应该用最大差吗？用 min 岂不是把「有一个坐标泄露了」这种严重问题掩盖掉了？恰恰相反——用 min 才是<strong>更严</strong>的要求。</p>
+    <p>举个最小的例子。设 $n=m=1$、$\kappa=0$（只看一步），于是 $w=(x,u)\in\mathbb{R}^{2}$。取</p>
+    <ul>
+      <li>候选 $A$：$x=0$，$u=0$；</li>
+      <li>候选 $B$：$x=M$，$u=0$。</li>
+    </ul>
+    <p>两个坐标差分别是 $M$ 与 $0$。若用 max，这一对的「距离」是 $M$，$M\to\infty$ 时直径就是 $\infty$——可实际上攻击者已经<strong>确知 $u=0$</strong>，输入彻底泄露了。用 min，这一对的距离是 $0$，对直径毫无贡献。这就是关键：<strong>min 让「只要还有一个坐标被钉死，这一对就不算分得开」。</strong></p>
+    <p>换个说法：max 度量的是「最不确定的那一维有多不确定」，min 度量的是「最确定的那一维有多不确定」。隐私要防的是后者——攻击者永远从最确定的那一维下手。</p>
+
+    <div class="callout callout-key">
+      <h4>🔑 两条判据缺一不可</h4>
+      <p><strong>基数无穷</strong>解决「不止一个」：候选解不是唯一的，攻击者无法定位到一个点。<br>
+      <strong>直径无穷</strong>解决「差得可以任意远」：候选解不是挤在真值附近的毛毛雨，而是真的能散到无穷远去。</p>
+      <p>只有前者，攻击者可以给一个置信区间（比如「真值在候选集的凸包里」，而凸包可能很小）；只有后者在逻辑上不可能单独成立（一个集合若只有一个元素，直径必然为 0）。所以论文写的是「基数无穷 <strong>+</strong> 直径无穷，<strong>两条同时满足</strong>才算隐私受保护」。</p>
+    </div>
+
+    <h3>2.4 这个「无穷」是条件性的——一条必须当场说清的缝</h3>
+    <p>现场在讲完 Lemma 1 之后、进入仿真之前，老师问了一个直击地基的问题：云端虽然不知道 $P_{x}$、$P_{u}$，但它拿到的是 $\bar{Q}=P_{x}^{-\top}QP_{x}^{-1}$、$\bar{R}=P_{u}^{-\top}RP_{u}^{-1}$ 这些<strong>乘过矩阵的量</strong>，它难道不能从这些量之间的关系里反推出额外信息吗？</p>
+    <p>分享者的回答非常诚实，也非常关键：<strong>「他是能算出来，但论文的假设就是，我们所有的研究都基于这个——他只能拿到 $\bar{x}(k)$、$\bar{u}(k)$，剩下的就算他能算出来，我们假设他算不出来。」</strong>紧接着又补了一句：「他其实是可以推断出一些额外信息的。」</p>
+    <p>所以定理的准确表述必须加上定语：<strong>在一个不做代数推断的攻击者面前，候选集的基数是无穷、直径是无穷。</strong>这不是文字游戏，这是整个证明的适用边界。第 9 节把它列为裂缝一，而第 4 节的最后一段会给出一个具体的、能把这套度量打穿一半的攻击方式（差分），用的正是这里被假设掉的那种「代数推断」。</p>
+  </div>
+
+  <div id="sec3" class="section-card">
+    <h2>3. 证明（一）：拿另一把钥匙，开同一把锁（slide 11–12）</h2>
+    <p>第一个证明要证的是 $|\Delta_{\bar{\Omega}}|=\infty$。它的思路可以用一句话说完：<strong>既然掩码是仿射且可逆的，那么任何一组 $(P',t')$ 都能反过来解释同一份观测</strong>；而可逆矩阵加任意偏移向量的组合有连续统多个，所以候选集有无穷多个元素。</p>
+    <p>三步：造钥匙（任取 $P',t'$）、造世界（反解出整套伪造模型与伪造轨迹）、验闭环（确认伪造世界套上伪造钥匙正好还原观测）。</p>
+
+    <h3>3.1 第一步：钥匙是随手捡的</h3>
+    <p>「任取」这两个字在证明里的分量很重。它说的是：</p>
+    <div class="formula-box">
+      $$\exists\, P'_{x} \in \mathbb{R}^{n \times n},\ \ P'_{u} \in \mathbb{R}^{m \times m},\ \ t'_{x} \in \mathbb{R}^{n},\ \ t'_{u} \in \mathbb{R}^{m}, \qquad P'_{x},\ P'_{u} \text{ 可逆}$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">构造的入口：不要求 $P'$ 接近真的 $P$，不要求 $t'$ 接近真的 $t$，甚至不要求它们同号。唯一的约束是<strong>可逆</strong>。</p>
+    </div>
+    <p>可逆矩阵在 $\mathbb{R}^{n\times n}$ 里是稠密的、开集、且有无穷多个（它是 $\mathrm{GL}(n)$，一个 $n^{2}$ 维流形）；$t'$ 更是整个 $\mathbb{R}^{n}$ 随便取。所以「候选钥匙」本身就是一个连续统。这一点是后面所有无穷的<strong>唯一来源</strong>，请记牢。</p>
+
+    <h3>3.2 第二步：用逆映射把整套模型反解出来</h3>
+    <p>有了钥匙，就能反过来问：如果这把钥匙是真的，那么原来的世界长什么样？答案是把上一讲 slide 07 的每个式子<strong>逐个反解</strong>。以动态为例，上一讲得到 $\bar{f}(\bar{x})=P_{x}\left(f(x)-g(x)t_{u}+t_{x}\right)$，把它解出 $f$，再把 $P_{x},t_{x},P_{u},t_{u}$ 换成带撇的版本，就得到伪造的动态：</p>
+
+    <div class="formula-box">
+      $$f'(x') = (P'_{x})^{-1}\bar{f}(\bar{x}) + g'(x')\,t'_{u} - t'_{x}, \qquad g'(x') = (P'_{x})^{-1}\bar{g}(\bar{x})\,P'_{u}$$
+      $$Q' = (P'_{x})^{\top}\bar{Q}\,P'_{x}, \qquad q' = (P'_{x})^{\top}\bar{q} + 2Q'\,t'_{x}$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">式 (5)　伪造的系统系数。四个式子是 slide 07 的六个系数式的<strong>代数逆</strong>；$R',r',Q'_{f},q'_{f}$ 同法得到，形式一致，不赘列。</p>
+    </div>
+
+    <p>这里有两处值得停一下。</p>
+    <p><strong>第一，$f'$ 的式子里出现了 $g'$，看起来像循环定义。</strong>其实不是：$g'(x')=(P'_{x})^{-1}\bar{g}(\bar{x})P'_{u}$ 本身有闭式，直接代进去即可，$f'$ 就只依赖已知量 $\bar{f},\bar{g}$ 与钥匙 $(P',t')$。写成「看起来循环」的形式只是为了让读者一眼看出它和上一讲的对偶关系。</p>
+    <p><strong>第二，转置的位置不必背。</strong>PPT 上 $Q'$、$q'$ 这两行的转置标记在抽帧里不太看得清，但这不是问题——唯一的标准是<strong>代回去能还原 $\bar{Q}$、$\bar{q}$</strong>。第 12 页的闭环验证干的正是这件事：只要 $P'_{x}(x'(k)+t'_{x})=\bar{x}(k)$ 成立，转置就一定对；不成立，转置一定错。数学在这里自带纠错码，不需要靠肉眼抄公式。</p>
+
+    <h3>3.3 伪造的状态、输入与约束集</h3>
+    <p>钥匙有了、模型有了，剩下的就是把观测「翻译」回伪造坐标里：</p>
+
+    <div class="formula-box">
+      $$x'(k) = (P'_{x})^{-1}\bar{x}(k) - t'_{x}, \qquad u'(k) = (P'_{u})^{-1}\bar{u}(k) - t'_{u}$$
+      $$\mathcal{X}' = \left\{\, (P'_{x})^{-1}\bar{x} - t'_{x} \;\middle|\; \bar{x} \in \bar{\mathcal{X}} \,\right\}, \qquad \mathcal{U}' = \left\{\, (P'_{u})^{-1}\bar{u} - t'_{u} \;\middle|\; \bar{u} \in \bar{\mathcal{U}} \,\right\}$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">式 (6)　伪造轨迹与伪造约束集。注意约束集不是「重新设计」的，而是把 $\bar{\mathcal{X}}$、$\bar{\mathcal{U}}$ <strong>原样搬回去</strong>——它与观测的关系必须保持严丝合缝。</p>
+    </div>
+
+    <p>到这一步，手上已经有一整套<strong>形式上完全合法的原始问题</strong>：</p>
+    <div class="formula-box">
+      $$\Omega' = \left\{\, \{f', g'\},\ J'_{N},\ \{\mathcal{X}', \mathcal{U}', \mathcal{X}'_{f}\} \,\right\}$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">式 (7)　伪造的「原始世界」。它有动态、有代价、有约束，形状与 P-1 一模一样。</p>
+    </div>
+    <p>请注意 $\Omega'$ <strong>不是「错的」</strong>。它没有算错，没有违反任何物理定律，它只是<strong>另一组</strong>能生成同一条掩码轨迹的世界。这是整个证明最反直觉、也最漂亮的地方。</p>
+
+    <h3>3.4 第三步：闭环验证，一行就完</h3>
+    <div class="formula-box">
+      $$P'_{x}\left(x'(k) + t'_{x}\right) = P'_{x}\left( (P'_{x})^{-1}\bar{x}(k) - t'_{x} + t'_{x} \right) = \bar{x}(k)$$
+      $$P'_{u}\left(u'(k) + t'_{u}\right) = \bar{u}(k), \qquad \Omega' \xrightarrow{\{P'_{x},\, t'_{x},\, P'_{u},\, t'_{u}\}} \bar{\Omega}$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">式 (8)　闭环。$(P'_{x})^{-1}$ 与 $P'_{x}$ 对消、$-t'_{x}$ 与 $+t'_{x}$ 对消，一步回到观测。</p>
+    </div>
+    <p>中间那两个 $t'_{x}$ 一正一负互相抵消，两个 $P'_{x}$ 一逆一正互相抵消。这不是巧合，而是构造的全部内容：<strong>伪造的状态是按「逆映射」定义的，所以正映射当然把它送回原处。</strong></p>
+    <p>因为 $(P',t')$ 的选取空间是连续的、无穷大的，所以：</p>
+    <div class="formula-box">
+      $$\left| \Delta_{\bar{\Omega}}\left(\bar{x}, \bar{u}\right) \right| = \infty$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">式 (9)　基数无穷。证明的全部重量压在一句话上：<strong>可逆矩阵有无穷多个</strong>。</p>
+    </div>
+
+    <div class="callout callout-intuition">
+      <h4>💡 这不是「破解」，是「造出一个同样合法的平行世界」</h4>
+      <p>初读这个证明会觉得哪里不对：攻击者明明什么都没算出来，怎么就「隐私受保护」了？关键的视角转换在这里——<strong>隐私不是「攻击者算不出东西」，而是「攻击者算出的东西无法被证实」</strong>。</p>
+      <p>他可以任意指定一把钥匙、反解出一整套世界，然后发现：这套世界生成的观测，与他手里的观测<strong>一字不差</strong>。他再换一把钥匙，又得到另一套世界，观测还是<strong>一字不差</strong>。他能做的唯一结论是：我不知道我在看哪一个。这正是隐私。</p>
+      <p>也正因为如此，这个证明不需要 $f$、$g$ 连续、不需要可微、不需要凸——它压根没碰过 $f$、$g$ 的内部结构，只是把它们当成「可以被仿射坐标变换搬运的符号」。这个「便宜」既是它的普适性来源，也是第 9 节裂缝三的伏笔。</p>
+    </div>
+
+    <h3>3.5 一个容易被漏掉的细节：伪造世界为什么自洽</h3>
+    <p>有人会问：伪造的 $f',g'$ 凭什么叫「动态」？凭什么保证 $x'(k+1)=f'(x'(k))+g'(x'(k))u'(k)$ 对每一步都成立，而不只是第 $k$ 步？</p>
+    <p>答案是：因为 $\Omega'$ 只是真 $\Omega$ 在<strong>另一组坐标下的像</strong>。真世界里 $\bar{x}(k+1)=\bar{f}(\bar{x}(k))+\bar{g}(\bar{x}(k))\bar{u}(k)$ 成立（这是上一讲推导出来的、由 P-2 的构造保证）；把两边同时做 $(P'_{x})^{-1}(\cdot)-t'_{x}$ 这个仿射变换，就得到伪造世界里的递推。换句话说，<strong>自洽性不是额外证明的，而是从「坐标变换保结构」这句话里继承来的</strong>。这也是为什么整套方法必须限定在「控制仿射 + 仿射掩码」这个框架里——一旦掩码不是仿射的，坐标变换就不保结构，伪造世界立刻散架。</p>
+  </div>
+
+  <div id="sec4" class="section-card">
+    <h2>4. 证明（二）：直径为什么也是无穷（slide 14）</h2>
+    <p>基数无穷只说「名单上不止一个人」。可如果名单上所有人都长得一模一样、只差身份证号，这份名单对隐私毫无意义。第二个证明要排除的正是这种情形：<strong>候选解彼此之间可以差得任意远</strong>。</p>
+    <p>证明的骨架是把两条候选轨迹的差拆成两项，一项随偏移量差别无界增长，另一项由观测与矩阵差异控制、是有界的。</p>
+
+    <h3>4.1 先算两条候选轨迹差在哪</h3>
+    <p>任取候选集里的两个元素，它们对应两把钥匙 $(P,t)$ 与 $(P',t')$。把两条轨迹逐点相减，用 $x=P_{x}^{-1}\bar{x}-t_{x}$ 与 $x'=(P'_{x})^{-1}\bar{x}-t'_{x}$ 代入：</p>
+
+    <div class="formula-box">
+      $$x(k) - x'(k) = \left( P_{x}^{-1}\bar{x}(k) - t_{x} \right) - \left( (P'_{x})^{-1}\bar{x}(k) - t'_{x} \right) = -\left(t_{x} - t'_{x}\right) + \left( P_{x}^{-1} - (P'_{x})^{-1} \right)\bar{x}(k)$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">式 (10)　轨迹差的两项分解。第一项<strong>与 $k$ 无关</strong>（两个偏移量之差），第二项<strong>与观测成正比</strong>（两个逆矩阵之差乘观测）。</p>
+    </div>
+
+    <p>这个分解干净得几乎不像话：一条候选与另一条候选的差别，只有一个常数平移，加一个线性缩放。<strong>这就是仿射结构能给出的全部自由度</strong>——没有别的了。也正因为它只有这两项，后面才能一项一项地处理。</p>
+
+    <h3>4.2 把两条轨迹的「最小坐标差」夹住</h3>
+    <p>要估 $|w-w'|_{\min}$，需要一个不等式。设 $a$ 是上面那个常数项（堆叠 $\kappa+1$ 份），$b$ 是那个比例项，则逐坐标有 $|a_{l}+b_{l}|\ge |a_{l}|-|b_{l}|$，对 $l$ 取 min 得：</p>
+
+    <div class="formula-box">
+      $$|w - w'|_{\min} = \min_{l}\left| a_{l} + b_{l} \right| \ \ge\ \min_{l}\left( |a_{l}| - |b_{l}| \right) \ \ge\ \min_{l}|a_{l}| - \max_{l}|b_{l}| = |a|_{\min} - |b|_{\max}$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">式 (11)　三角不等式的 min 版本。这一步是整页的枢纽：它把「和的 min」压成「min 减 max」。</p>
+    </div>
+
+    <p>于是 slide 14 那个看起来吓人的式子，其实就是把式 (10) 与式 (11) 合起来写：</p>
+
+    <div class="formula-box">
+      $$\operatorname{Diam}_{\Delta} \ \ge\ \sup_{t_{x}, t'_{x}, t_{u}, t'_{u}} \left\| \begin{bmatrix} \mathbf{1}_{\kappa+1} \otimes (t_{x} - t'_{x}) \\ \mathbf{1}_{\kappa+1} \otimes (t_{u} - t'_{u}) \end{bmatrix} \right\|_{\min} \ -\ \inf_{P_{x}, P'_{x}, P_{u}, P'_{u}} \left\| \begin{bmatrix} \mathbf{1}_{\kappa+1} \otimes \left( P_{x}^{-1} - (P'_{x})^{-1} \right)\bar{x}_{[0,\kappa]} \\ \mathbf{1}_{\kappa+1} \otimes \left( P_{u}^{-1} - (P'_{u})^{-1} \right)\bar{u}_{[0,\kappa]} \end{bmatrix} \right\|_{\max}$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">式 (12)　直径的下界。$\mathbf{1}_{\kappa+1}\otimes(\cdot)$ 的意思是「把同一个向量在 $\kappa+1$ 个时刻上重复一遍」；前一项取 $\sup$ 是因为它随 $t$ 任意变大，后一项取 $\inf$ 是因为我们要的是最不利情形下最小的那个减项。</p>
+    </div>
+
+    <h3>4.3 第一项：$\sup$ 是无穷，但必须「每个坐标都拉开」</h3>
+    <p>这是本讲最需要动手算一下的地方。取</p>
+    <div class="formula-box">
+      $$t_{x} - t'_{x} = M\,\mathbf{1}_{n}, \qquad t_{u} - t'_{u} = M\,\mathbf{1}_{m}$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">构造：把<strong>每一个</strong>分量的差都设成 $M$，而不是只拉其中一个。</p>
+    </div>
+    <p>由于 $\mathbf{1}_{\kappa+1}\otimes(M\mathbf{1}_{n})$ 的每一个分量都是 $M$，逐坐标取绝对值后全是 $M$，再取 min 还是 $M$。于是</p>
+    <div class="formula-box">
+      $$\sup_{t_{x}, t'_{x}, t_{u}, t'_{u}} \left\| \begin{bmatrix} \mathbf{1}_{\kappa+1} \otimes (t_{x} - t'_{x}) \\ \mathbf{1}_{\kappa+1} \otimes (t_{u} - t'_{u}) \end{bmatrix} \right\|_{\min} = \infty$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">式 (13)　$M$ 任取，故上确界为 $\infty$。</p>
+    </div>
+    <p>这里有一个极容易滑过去的点，值得单独说：<strong>如果只把 $t_{x}$ 的第一个分量拉开 $M$、其余分量不动，这一项依然是 $0$</strong>——因为 min 会立刻被那些没动的分量压到零。所以「直径无穷」这个结论，实际要求的是「全军覆没」式的分离：所有坐标同时被推到远处。这与 2.3 节那段讨论是同一件事的两面，也是为什么这个度量比直觉上更严格。</p>
+
+    <h3>4.4 第二项：有界，且它的下确界是零</h3>
+    <p>第二项的形状是「一个只依赖 $P$ 与观测的量的 max 范数」。它为什么有界？两个理由：</p>
+    <ul>
+      <li><strong>观测是有界的。</strong>$\bar{x}_{[0,\kappa]}$、$\bar{u}_{[0,\kappa]}$ 是固定的、有限的 $\kappa+1$ 段数据，在这个时域上取 max 必然有限。</li>
+      <li><strong>它不随 $t$ 增长。</strong>这一项里根本没有 $t$，只含 $P$。所以 $t\to\infty$ 的过程对它毫无影响。</li>
+    </ul>
+    <p>更强的一点：把 $P'$ 取成与 $P$ 相同，括号里的差就是零矩阵，整项直接变成 $0$。所以下确界不是「某个有限正数」，而是<strong>恰好 $0$</strong>。于是</p>
+    <div class="formula-box">
+      $$\operatorname{Diam}_{\Delta} \ \ge\ \infty - 0 \ = \ \infty$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">式 (14)　结论。一个无穷大的量减去一个有界量，还是无穷大。</p>
+    </div>
+
+    <div class="callout callout-key">
+      <h4>🔑 两个证明各证什么，别混</h4>
+      <p><strong>证明（一）</strong>证「基数」：候选集里有无穷多个元素。它的全部重量压在「可逆矩阵有无穷多个」上。<br>
+      <strong>证明（二）</strong>证「直径」：候选集里存在差得任意远的一对。它的全部重量压在「偏移量 $t$ 可以任意取」上。</p>
+      <p>注意证明（二）完全没有用到「可逆矩阵有无穷多个」这件事——它把 $P'$ 直接取成 $P$ 就完事了。换句话说：<strong>直径无穷的唯一来源是偏移量 $t$，与 $P$ 无关。</strong>这一句观察会在下一段变成一把刀。</p>
+    </div>
+
+    <h3>4.5 这把刀：差分把 $t$ 整个消掉</h3>
+    <p>既然直径无穷全靠 $t$，那就来看看 $t$ 有多结实。攻击者手上有<strong>一整段</strong>观测，不是单个点。取任意两个时刻 $k\neq k'$，把两式相减：</p>
+    <div class="formula-box">
+      $$\bar{x}(k) - \bar{x}(k') = P_{x}\left( x(k) + t_{x} \right) - P_{x}\left( x(k') + t_{x} \right) = P_{x}\left( x(k) - x(k') \right)$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">式 (15)　一次差分，$t_{x}$ 消失得干干净净。剩下的关系 <strong>只与 $P_{x}$ 有关</strong>。</p>
+    </div>
+    <p>这一行是致命的。证明（二）之所以能得出 $\infty$，是因为它允许攻击者「把 $t$ 想成任意大」；可攻击者只要做一次差分，$t$ 就不在他的方程里了。他面对的变成一个纯 $P$ 的问题：$\bar{x}(k)-\bar{x}(k')=P_{x}(x(k)-x(k'))$，加上动态约束，这是一个<em>没有偏移量可躲</em>的方程组。</p>
+    <p>这不意味着论文错了——它在 Assumption 1 之下完全正确，而 Assumption 1 恰好把「做差分」这种行为归到了「先验推断」里，被假设掉了。但这意味着：<strong>当你要把这个方法用到真实系统上时，「直径无穷」这个结论不能直接搬过去用</strong>，因为真实攻击者一定会做差分。</p>
+    <p>现场老师在第 7 节那段评述里说的「比例关系还是在」，讲的就是这件事。而学生在第 7 节末尾提出的「每十个样本换一组 $P$、$t$ 重算」，也正是想堵这个口子——老师的回答是：换了也在。为什么？因为换钥匙只是换了坐标，每一次观测仍然是某个仿射像，差分关系在每一段内部依旧成立；而相似变换的谱不变性是<strong>系统本身</strong>的性质，不随你换多少次坐标而改变。这一段留到第 7 节展开。</p>
+  </div>
+
+  <div id="sec5" class="section-card">
+    <h2>5. 输出反馈：连观测器一起搬进掩码坐标（slide 15）</h2>
+    <p>前面所有内容都建立在一个奢侈的前提上：<strong>$x(k)$ 能直接上行</strong>。可现实里传感器给的是 $y=Cx$，$p$ 维，通常 $p<n$。这时候有两条路，都不通：</p>
+    <ul>
+      <li>把 $y$ 明文上行？那掩码白做了——$y$ 与 $x$ 只差一个已知的 $C$，攻击者拿 $y$ 就等于拿了大半个 $x$。</li>
+      <li>在本地先估出 $x$ 再上行？估 $x$ 要用观测器，观测器要用 $y$、要用模型 $f,g$、要用增益 $H$——那么<strong>观测器在哪算</strong>？本地算，云端就没有状态可用；云端算，本地就得把 $y$ 明文发过去。</li>
+    </ul>
+    <p>论文的答案是第三条路：<strong>把观测器整个搬进掩码坐标里，让云端在掩码世界里跑一个「长得一样」的观测器。</strong>这就是 slide 15 的全部内容，也是全文唯一一处「结构上真的多了一层」的地方。</p>
+
+    <h3>5.1 六步数据流</h3>
+    <table>
+      <thead><tr><th>步</th><th>在哪算</th><th>算什么</th><th>发什么</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>本地（Plant）</td><td>传感器实测输出 $y(k)=Cx(k)$</td><td>—</td></tr>
+        <tr><td>2</td><td>本地（Mapping）</td><td>掩码输出 $\bar{y}(k)=P_{y}\left(y(k)+t_{y}\right)$</td><td>—</td></tr>
+        <tr><td>3</td><td>上行</td><td>—</td><td>$\bar{y}(k)$（$p$ 维）</td></tr>
+        <tr><td>4</td><td>云端（Observer）</td><td>在掩码坐标里估计状态 $\hat{x}(k)$</td><td>—</td></tr>
+        <tr><td>5</td><td>云端（MPC）</td><td>解等价问题 P-2，得 $\bar{u}(k)$</td><td>下行 $\bar{u}(k)$</td></tr>
+        <tr><td>6</td><td>本地（Inverse Mapping）</td><td>解码 $u(k)=P_{u}^{-1}\bar{u}(k)-t_{u}$，施加到执行器</td><td>—</td></tr>
+      </tbody>
+    </table>
+    <p>与上一讲的状态反馈版本相比，变化只在两处：<strong>上行的是 $\bar{y}$ 而不是 $\bar{x}$</strong>，<strong>云端多跑一个观测器</strong>。其余（掩码 MPC、下行解码）一字未改。这个「最小改动」是论文刻意追求的——它要说明这套掩码不是只能配状态反馈的特例。</p>
+
+    <h3>5.2 握手要发的 14 个量</h3>
+    <p>输出反馈版本在开工之前，本地要先把一整套打过掩码的量交给云端。清单是：</p>
+    <div class="formula-box">
+      $$\left\{\, \bar{f},\ \bar{g},\ \bar{Q},\ \bar{q},\ \bar{R},\ \bar{r},\ \bar{Q}_{f},\ \bar{q}_{f},\ \bar{\mathcal{X}},\ \bar{\mathcal{U}},\ \bar{\mathcal{X}}_{f},\ \bar{H},\ \bar{C},\ \bar{\sigma}_{y} \,\right\}$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">握手集合，共 14 项。前 11 项是上一讲就有的（动态 2 + 代价 6 + 约束 3）；后 3 项是输出反馈新增的，全部服务于观测器。</p>
+    </div>
+    <p>为什么 $\bar{H},\bar{C},\bar{\sigma}_{y}$ 三个必须在场？因为云端要跑的那个观测器，长这样：</p>
+
+    <div class="formula-box">
+      $$\hat{x}(k+1) = \Phi\left(\hat{x}(k), u(k)\right) + H\left( y(k) - C\hat{x}(k) \right)$$
+      $$\bar{x}(k+1) = \bar{\Phi}\left(\hat{x}(k), \bar{u}(k)\right) + \underbrace{P_{x} H P_{y}^{-1}}_{\bar{H}}\left( \bar{y}(k) - \bar{C}\hat{x}(k) - \bar{\sigma}_{y} \right)$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">式 (16)　上：原坐标里的高增益观测器。下：它在掩码坐标里的像。<strong>$\bar{H}=P_{x}HP_{y}^{-1}$ 这个共轭结构是整页的核心</strong>——左乘 $P_{x}$ 把修正量搬进状态坐标，右乘 $P_{y}^{-1}$ 把输出残差搬出掩码尺度。</p>
+    </div>
+
+    <p>逐项对应很清楚：$\bar{\Phi}$ 由 $\bar{f},\bar{g}$ 给出（观测器的预测步就是动力学）；$\bar{C}$ 决定「预测的输出」在掩码坐标里长什么样；$\bar{H}$ 决定「修正量」怎么加权；$\bar{\sigma}_{y}$ 是一个<strong>常数偏置</strong>，专门用来吃掉偏移量 $t_{y}$ 在掩码后留下的残余。少发任何一个，云端那个观测器就不是原观测器的像，而是<em>另一个</em>观测器——它照样会跑，只是跑出来的 $\hat{x}$ 是错的，而错误会一路传进 MPC。</p>
+
+    <h3>5.3 维度核对：$C$ 根本不是方阵</h3>
+    <p>把维度列出来，$\bar{H}=P_{x}HP_{y}^{-1}$ 为什么长这样，一眼就清楚了：</p>
+    <table>
+      <thead><tr><th>量</th><th>维度</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>$C$</td><td>$\mathbb{R}^{p \times n}$</td><td>输出矩阵。<strong>不是方阵</strong>（除非 $p=n$），$p$ 是传感器通道数</td></tr>
+        <tr><td>$H$</td><td>$\mathbb{R}^{n \times p}$</td><td>观测器增益，把 $p$ 维残差映射成 $n$ 维状态修正</td></tr>
+        <tr><td>$P_{x}$</td><td>$\mathbb{R}^{n \times n}$</td><td>状态掩码</td></tr>
+        <tr><td>$P_{y}$</td><td>$\mathbb{R}^{p \times p}$</td><td><strong>输出掩码是 $p\times p$，不是 $n\times n$</strong>——它只作用在 $p$ 维输出上</td></tr>
+        <tr><td>$\bar{H}=P_{x}HP_{y}^{-1}$</td><td>$\mathbb{R}^{n \times p}$</td><td>$n\times n$ 乘 $n\times p$ 乘 $p\times p$，维度闭合，与 $H$ 同型</td></tr>
+        <tr><td>$\bar{C}$</td><td>$\mathbb{R}^{p \times n}$</td><td>与 $C$ 同型</td></tr>
+        <tr><td>$\bar{\sigma}_{y}$</td><td>$\mathbb{R}^{p}$</td><td>与 $y$ 同维的常数向量</td></tr>
+      </tbody>
+    </table>
+    <p>这张表还能反过来验一件事：如果 $C$ 真是方阵（$p=n$），那么 $P_{y}$ 与 $P_{x}$ 同阶，输出掩码与状态掩码就没有区别，「输出反馈」这个 extension 也就没有独立存在的意义了。所以「$C$ 不是方阵」不是吹毛求疵，它是这一节能成立的<strong>前提</strong>。</p>
+
+    <div class="callout callout-note">
+      <h4>📝 现场问答：$C$ 是不是方阵</h4>
+      <p>讲到这一页时，老师连着追问了 $C$ 是什么矩阵、有没有什么规定。分享者先答「这个 $C$ 的话，应该也是个方阵」，老师当即让他打开论文原文核对（论文第 4 节 extension 部分），然后指出：<strong>「你看 $C$ 不是方阵啊？它不是 $p$ 乘 $n$ 吗？」</strong>接着又追问 $f$、$g$ 与 $C$ 有没有额外要求，分享者答：「这些就跟原来的一样的，$C$ 就是额外的一个矩阵。」</p>
+      <p>这段对话值得记下来，因为它演示了一次很典型的「卡壳点」：<strong>输出反馈最容易被人下意识当成「把 $x$ 换成 $y$」</strong>，而一旦这么想，就会默认 $C$ 是方阵、$P_{y}$ 与 $P_{x}$ 同阶、$\bar{H}$ 是 $n\times n$。三处全错。老师追问的不是记性，是<strong>维度感</strong>——这套东西的正确性有一半是维度逼出来的。</p>
+    </div>
+
+    <h3>5.4 本节补的一段推导：$\bar{C}$ 与 $\bar{\sigma}_{y}$ 是怎么来的</h3>
+    <p>PPT 只给了观测器的最终形式，没有推中间那两个量。这里补出来，因为它能把「为什么必须发 $\bar{\sigma}_{y}$」这件事讲死。从掩码定义与输出方程 $y=Cx$ 出发：</p>
+    <div class="formula-box">
+      $$\bar{y}(k) = P_{y}\left( C x(k) + t_{y} \right) = P_{y} C P_{x}^{-1}\bar{x}(k) + P_{y}\left( t_{y} - C t_{x} \right)$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">把 $x=P_{x}^{-1}\bar{x}-t_{x}$ 代进去，整理成「$\bar{x}$ 的线性项 + 常数项」。第一项的系数就是 $\bar{C}$，第二项就是 $\bar{\sigma}_{y}$。</p>
+    </div>
+    <div class="formula-box">
+      $$\bar{C} = P_{y} C P_{x}^{-1}, \qquad \bar{\sigma}_{y} = P_{y}\left( t_{y} - C t_{x} \right)$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">式 (17)　两个新增量的闭式。$\bar{C}$ 是 $C$ 在两个掩码之间的<strong>共轭</strong>；$\bar{\sigma}_{y}$ 是偏移量在两个坐标里没对齐的那部分。</p>
+    </div>
+    <p>现在验残差。设云端在掩码坐标里的估计是 $\hat{\bar{x}}=P_{x}(\hat{x}+t_{x})$（PPT 上把横线省了，写成 $\hat{x}$）：</p>
+    <div class="formula-box">
+      $$\bar{y}(k) - \bar{C}\hat{\bar{x}}(k) - \bar{\sigma}_{y} = P_{y}C\left( x(k) - \hat{x}(k) \right)$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">式 (18)　掩码坐标里的残差，恰好等于原残差乘一个 $P_{y}$。<strong>没有常数项、没有偏移污染</strong>——这就是 $\bar{\sigma}_{y}$ 存在的全部理由。</p>
+    </div>
+    <p>看这个结果：残差是「$P_{y}$ 乘原残差」，于是再乘 $\bar{H}=P_{x}HP_{y}^{-1}$，$P_{y}$ 与 $P_{y}^{-1}$ 对消，剩下 $P_{x}HC(x-\hat{x})$——正是原观测器修正量 $HC(x-\hat{x})$ 的掩码像。整条链严丝合缝。</p>
+    <p>反过来看就更清楚了：<strong>假若 $\bar{\sigma}_{y}$ 不发</strong>，云端算的残差就变成 $P_{y}C(x-\hat{x})+P_{y}(t_{y}-Ct_{x})$，多出一个恒定偏置。观测器每一步都会朝同一个方向多修正一点，$\hat{x}$ 会稳稳地偏在一个错误的位置上——而且<strong>不会发散、不会报警</strong>，只是安静地错。这类错误比崩溃难查得多。</p>
+
+    <h3>5.5 Theorem 2 说了什么，又没说什么</h3>
+    <p>定理 2 的表述是：<strong>输出、状态、输入三者同时满足 $\infty$-多样性</strong>；在输出反馈架构下，攻击者同样无法确定 $y(k)$、$x(k)$、$u(k)$ 的真值，也估不出范围。</p>
+    <p>「三者同时」这个措辞不是修辞。因为这三条通道的泄露风险并不一样：$u$ 是下行控制量，$\bar{u}$ 直接可见；$y$ 是上行观测，$\bar{y}$ 直接可见；$x$ 反而不直接上线，它是被观测器内部估出来的中间量。直觉上会以为「$x$ 最安全」，其实未必——云端同时握着 $\bar{y}$ 和 $\bar{C}$，它随时可以反解 $\hat{\bar{x}}$。所以三条要分别证，不能靠「保护了最强的那个，弱的自然安全」这种传递性。</p>
+    <div class="callout callout-note">
+      <h4>📝 这里有一处现场没有展开的空白</h4>
+      <p>Theorem 2 在 PPT 上只有结论，分享者讲到这一页时也明确说了：这一块论文「就提了一下」，<strong>「没有在证明那些东西」</strong>——只说了传什么、每一步怎么算，没有像前面那样把证明写开。老师追问「它这一块有没有在证明那些东西呢」，得到的回答是「没有没有，它就提了一下」。</p>
+      <p>所以本课对 Theorem 2 只写到「结论是什么、为什么三条要分开证」为止。<strong>它到底是怎么证的、$\infty$-多样性在输出通道上的具体构造长什么样，现场未展开，本节如实保留这个空白。</strong>需要的话只能回到论文第 4 节 extension 自己读——但那已经超出这次分享的范围了。</p>
+    </div>
+  </div>
+
+  <div id="sec6" class="section-card">
+    <h2>6. 四旋翼仿真：三个数字，和一张对不上的图（slide 16）</h2>
+    <p>理论讲完，剩下的一页是仿真。这一页信息密度很高——设置、对比表、三张图挤在一起——而现场最精彩的十几分钟也恰好发生在这里。</p>
+
+    <h3>6.1 算例设置</h3>
+    <table>
+      <thead><tr><th>项</th><th>取值</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>被控对象</td><td>四旋翼定点调节</td><td>把飞行器稳住在一个目标点</td></tr>
+        <tr><td>状态维数</td><td>$n=12$</td><td>$x=[\xi^{\top},\eta^{\top},\dot{\xi}^{\top},\dot{\eta}^{\top}]^{\top}$，位置、姿态、速度、角速度各 3 维</td></tr>
+        <tr><td>输入个数</td><td>$m=4$</td><td>四个旋翼<strong>转速的平方</strong></td></tr>
+        <tr><td>采样周期</td><td>$0.1$ s</td><td>即 10 Hz</td></tr>
+        <tr><td>状态约束</td><td>$|\xi| \le 10$</td><td>位置分量限幅</td></tr>
+        <tr><td>输入约束</td><td>$0 \le u \le 10$</td><td>转速平方非负且有上限</td></tr>
+        <tr><td>权重</td><td>$Q=300I$，$R=0.1I$</td><td>状态权重是输入权重的 3000 倍，强镇定意图</td></tr>
+        <tr><td>掩码</td><td>$P_{x}$ 块对角</td><td>整个秘密共 <strong>68 个实数</strong></td></tr>
+      </tbody>
+    </table>
+
+    <p>两个细节值得点出来。第一，输入取「转速的平方」不是随手选的：总推力 $U_{1}=\alpha(u_{1}+u_{2}+u_{3}+u_{4})$、三轴力矩 $\tau$ 对 $u$ 都是<strong>线性</strong>的，于是整个模型恰好落在控制仿射形式 $f(x)+g(x)u$ 上。论文要的正是这个形式——掩码推导从头到尾都依赖它。若换成「转速」本身，推力就带平方，$g(x)u$ 的结构立刻不成立，整套推导得重写。</p>
+    <div class="formula-box">
+      $$x = \left[\xi^{\top},\ \eta^{\top},\ \dot{\xi}^{\top},\ \dot{\eta}^{\top}\right]^{\top} \in \mathbb{R}^{12}, \qquad u = \left[u_{1},\ u_{2},\ u_{3},\ u_{4}\right]^{\top} \in \mathbb{R}^{4}$$
+      $$\ddot{\xi} = -e_{3}g + \frac{R e_{3}}{m}U_{1}, \qquad \ddot{\eta} = M(\eta)^{-1}\left( \tau - C(\eta,\dot{\eta})\dot{\eta} \right)$$
+      $$U_{1} = \alpha\left(u_{1}+u_{2}+u_{3}+u_{4}\right), \qquad \tau = \begin{bmatrix} l\alpha(-u_{2}+u_{4}) \\ l\alpha(-u_{1}+u_{3}) \\ \beta(-u_{1}+u_{2}-u_{3}+u_{4}) \end{bmatrix}$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">论文式 (25)(26)：四旋翼模型。$m=2$ kg、$g=9.81$、$R\in\mathrm{SO}(3)$、$M(\eta)$ 惯量矩阵、$l$ 臂长、$\alpha,\beta$ 推力/力矩系数。</p>
+    </div>
+
+    <h3>6.2 68 个实数是怎么凑出来的</h3>
+    <p>「$P_{x}$ 块对角，整个秘密 68 个实数」——这个 68 值得当场拆开验一遍，因为它是唯一能从外部核对「秘密有多大」的数字：</p>
+    <table>
+      <thead><tr><th>组成</th><th>形状假设</th><th>自由实数个数</th></tr></thead>
+      <tbody>
+        <tr><td>$P_{x}$</td><td>4 个 $3\times 3$ 块对角（对应 $\xi,\eta,\dot{\xi},\dot{\eta}$ 四组）</td><td>$4 \times 9 = 36$</td></tr>
+        <tr><td>$t_{x}$</td><td>$\mathbb{R}^{12}$</td><td>$12$</td></tr>
+        <tr><td>$P_{u}$</td><td>$4\times 4$ 满阵</td><td>$16$</td></tr>
+        <tr><td>$t_{u}$</td><td>$\mathbb{R}^{4}$</td><td>$4$</td></tr>
+        <tr><td><strong>合计</strong></td><td>—</td><td><strong>$36+12+16+4=68$</strong></td></tr>
+      </tbody>
+    </table>
+    <p>数字严丝合缝。要说明的是：论文只写了「$P_{x}$ 块对角、共 68 个实数」，没有明说块怎么分。但 12 维状态被自然地分成四组三元组，而 $4\times 9=36$ 恰好补上差额，所以这个读法是唯一有物理含义的拆法。（顺带一提，单看数字并不唯一：$\{4,3,3,1,1\}$ 这组块大小也能凑出 36，但它对不上任何状态分组。）</p>
+    <p>反过来还能验一件事：<strong>如果 $P_{x}$ 取满的 $12\times12$</strong>，秘密会变成 $144+12+16+4=176$ 个实数——接近三倍。论文选块对角，是在「保护强度」与「参数规模」之间做的一次明确取舍：块对角牺牲了跨组混合的能力，换来了更小的通信与更快的求解。</p>
+    <p>还有一个直观的算术：单步上行只有 12 个状态掩码数（输出反馈时是 $p$ 个），而秘密有 68 个实数。<strong>未知数远多于观测数</strong>——这是「基数无穷」最朴素的算术直觉。但这个直觉不能替代证明：时域一长，未知数（每一步的真状态）也跟着涨，方程和未知数同步增加；真正撑住结论的仍然是 $(P,t)$ 的连续自由度。</p>
+
+    <h3>6.3 对比表：三个数字怎么读</h3>
+    <table>
+      <thead><tr><th>Method</th><th>累积代价 [$\times 10^{4}$]</th><th>平均计算时间 [ms]</th><th>相对 Proposed</th></tr></thead>
+      <tbody>
+        <tr><td>Method 1</td><td>2.9260</td><td>69.9666</td><td>代价 <strong>2.64 倍</strong>，时间 <strong>1402 倍</strong></td></tr>
+        <tr><td>Method 2</td><td>1.2116</td><td>0.0510</td><td>代价 <strong>+8.46%</strong>，时间 <strong>+2.16%</strong></td></tr>
+        <tr><td>Proposed</td><td>1.1091</td><td>0.0499</td><td>—</td></tr>
+      </tbody>
+    </table>
+    <p>三个数字，要读出三层意思，缺一层就会误读这篇论文的分量。</p>
+    <p><strong>第一层：真正的分水岭在 Method 1 与后两者之间。</strong>同态加密那条路的代价是本文的 2.64 倍、计算时间是本文的 <strong>1402 倍</strong>（69.97 ms 对 0.05 ms）。这已经不是「慢一点」，而是「一个控制周期装不下」——采样周期是 100 ms，Method 1 单步就要 70 ms，几乎吃满整个周期，没有任何余量留给别的任务。这个数量级的差距，才是本文存在的理由。</p>
+    <p><strong>第二层：Method 2 与 Proposed 的差距是「改进」，不是「换代」。</strong>代价低 8.46%、时间快 2.16%（0.0510 对 0.0499 ms，绝对差 0.0011 ms）。这是一个真实的、但不惊人的改进。如果有人把这张表读成「本文远优于线性变换」，那是读错了。</p>
+    <p><strong>第三层：这两列根本不在同一个适用域里。</strong>按上一讲 slide 03 的对照表，线性仿射变换那条路<strong>只覆盖线性系统，约束条件也受限</strong>；本文覆盖的是<strong>非线性系统 + 一般二次代价 + 状态与输入约束</strong>。四旋翼模型是非线性的（姿态动力学里 $M(\eta)^{-1}$ 与 $\tau$ 的耦合），所以 Method 2 在同样的代价下能跑出这个数字，本身就说明它在这个算例上「够用」——但它没有回答「换一个更非线性的对象还行不行」。这张表能证明的是<strong>本文没有为非线性付出额外代价</strong>，不能证明<strong>本文比线性方法更好</strong>。</p>
+
+    <div class="callout callout-intuition">
+      <h4>💡 图 4 是全套里信息量最大的一张</h4>
+      <p>图 3 画状态、图 4 画输入、图 5 画三维轨迹。三张里只有图 4 同时画了三条线：$u$(C-MPC)、$u$(PP-MPC)、$\bar{u}$(PP-MPC)。前两条重合，说明<strong>等价性</strong>（解码回来的控制与不加密时一模一样）；第三条与它们分开，说明<strong>掩码真的在起作用</strong>（云端看到的是另一条曲线）。</p>
+      <p>一张图同时把两件事画出来了：重合 = 算得对，分离 = 看不出来。这也是为什么分享人讲这一页时，反复强调的是「蓝点跟蓝线重合了，红线跟蓝线不一样」，而不是去念坐标轴。</p>
+    </div>
+
+    <h3>6.4 图六：一个当场没有答案的问题</h3>
+    <p>这是全场最值得记下来的一段。老师的追问从图 3 的版面开始：三行图、左右两列，左边是 state、右边是 input（四旋翼四个输入）；左边一共六个 state。然后问题来了——</p>
+    <p>「这六个 state 成比例的好理解，因为它整套都是仿射的，本来 $x$ 变成 $ax+b$，所以整体成这种线性的比例好理解。<strong>那这六张图里面，为什么第六张图它不成比例呢？</strong>」</p>
+    <p>老师又补了一句更具体的：「你看其他的图都是成比例的，哪怕是反比也好，都是一种比例，红线和蓝线整体是一个比例。那为什么第六张图它的蓝线就在当中那个峰那里，那个地方不对劲呢？」</p>
+    <p>分享者的回答只有一句：<strong>「这个不知道，不清楚，看看论文嘛。」</strong>老师接着确认：论文有没有着重讲这张图？回答是：<strong>「就是计算过程，没讲。」「它就是说根据这个仿真说明它这个方法是对的。」</strong></p>
+    <p>于是老师当场布置了任务：<strong>「它不是参数都给你了嘛？你把这个仿真实验你做一下。就你自己复现一下，然后你看看这个图六长什么样子。」</strong></p>
+
+    <div class="callout callout-note">
+      <h4>📝 未解问题：为什么第六张子图在峰值处不成比例</h4>
+      <p><strong>已知</strong>：图 3 是一个 3 行 × 2 列的子图矩阵；左列是状态、右列是输入；老师数出左列共 6 个 state，并指出除第六张之外，其余各张的蓝线与红线（掩码量）都保持整体比例关系，唯独第六张在峰值处「不对劲」。作者在论文里没有单独解释这张图，只说仿真结果说明方法正确。</p>
+      <p><strong>现场结论</strong>：没有结论。分享者明确说不知道，老师没有替他答，而是把「按论文参数复现、看看图六长什么样」布置成了下一次的任务。</p>
+      <p><strong>本课不替他们编答案。</strong>下面只列几个「如果自己复现该先查什么」的方向，全部标为猜测，且都不是现场说过的内容：</p>
+      <ul>
+        <li>第六张画的可能不是「同一个量的两个像」，而是两个不同的量（例如参考轨迹与掩码轨迹、或不同通道），那样本就不该成比例；</li>
+        <li>纵轴归一化/量纲可能不同，峰值处若接近零，比例关系在视觉上会被放大成「不成比例」；</li>
+        <li>约束是在<strong>原坐标</strong>里施加的（$0\le u\le 10$），而 $\bar{\mathcal{U}}=\{P_{u}(u+t_{u})\mid u\in\mathcal{U}\}$ 一般<strong>不是盒子</strong>——若 $P_{u}$ 有非对角元，它是一个斜的平行多面体。仿真里若在某一侧触到约束边界，原量与掩码量的行为就会分岔，峰值处正是最容易触边的地方；</li>
+        <li>数值上，若该通道的 $x_{i}$ 在峰值附近符号变化，$P_{x}$ 含非对角元时会出现「$a x_{i}+b x_{j}$」的串扰，两条曲线的峰不再对齐。</li>
+      </ul>
+      <p>这四条都只是<strong>待验证的假设</strong>，不是解释。真正的答案要等复现做完——而那次复现的结果，这次分享里没有。</p>
+    </div>
+
+    <h3>6.5 为什么「仿射」就意味着「成比例」</h3>
+    <p>老师那句「$x$ 变成 $ax+b$ 所以成比例」，值得写成式子，因为它是判断「图六是否异常」的唯一依据：</p>
+    <div class="formula-box">
+      $$\bar{x}_{i}(k) = \sum_{j}\left(P_{x}\right)_{ij} x_{j}(k) + \left(P_{x}t_{x}\right)_{i} \quad \xrightarrow{\ P_{x} \text{ 该块为标量 } p\ } \quad \bar{x}_{i}(k) = p\,x_{i}(k) + p\,t_{x,i}$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">式 (20)　若 $P_{x}$ 的这一块是标量（或 $pI$），掩码量与真值严格成「拉伸 + 平移」关系：曲线形状不变，只是纵向缩放并抬升一个常数。</p>
+    </div>
+    <p>关键在于：这条关系对<strong>每一个时刻 $k$、每一个坐标 $i$ 都成立，没有例外</strong>。它不依赖于 $x$ 是不是最优轨迹、不依赖于约束有没有激活、不依赖于求解器收敛到哪一步——它只是掩码定义的直接推论。所以「第六张在峰值处不成比例」是一个<strong>需要解释的现象</strong>，不能当成正常波动糊过去。</p>
+    <p>反面也一样：如果某个通道的 $P_{x}$ 块<strong>不是</strong>标量而是有非对角元，那式 (20) 左边就是多个状态的线性组合，两条曲线本来就不该逐点成比例——这种情况下「不成比例」反而是正常的，只是老师的判断前提（那一块是标量）不成立。这两种可能，恰好对应上面「待查方向」的第一条与第四条。<strong>复现的第一步，其实是先去确认那一块的 $P_{x}$ 到底长什么样。</strong></p>
+  </div>
+
+  <div id="sec7" class="section-card">
+    <h2>7. 现场：三种方案的分野与四条被承认的局限</h2>
+    <p>仿真页翻完，分享进入收尾：三种方案的对比图，然后是论文自己承认的局限。这一段是全场信息密度最高的地方，也是这门课最该完整保留的部分。</p>
+
+    <h3>7.1 三种方案，三条轨迹</h3>
+    <p>对比图上画了三条轨迹，分享人逐条点评。这段口径来自<strong>现场口述（SRT）</strong>，因为 PPT 上 Method 1 / Method 2 的展开名被那层半透明覆盖层压住了，看不清：</p>
+    <table>
+      <thead><tr><th>方案</th><th>做法</th><th>现场对轨迹的评价</th><th>现场对代价的评价</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Method 1</strong></td><td>同态加密</td><td>「比较不好，它这个轨迹<strong>一直在这打转</strong>」</td><td>「计算量确实很大」；「处理这个非线性系统，这个效果也不好」</td></tr>
+        <tr><td><strong>Method 2</strong></td><td>线性变换</td><td>「这个橙线，我看着是有点<strong>抽条</strong>」</td><td>—</td></tr>
+        <tr><td><strong>Proposed</strong></td><td>本文：仿射掩码 + 等价重构</td><td>「这个蓝线感觉这个轨迹是<strong>比较合适</strong>的」</td><td>—</td></tr>
+      </tbody>
+    </table>
+    <p>「打转」「抽条」「合适」这三个词都是口语，但各自指向一个具体的技术事实，值得翻译一下：</p>
+    <ul>
+      <li><strong>打转</strong>：轨迹在原地绕，说明闭环没有真正把状态推向目标。同态加密那条路要对非线性 MPC 做密文化，工程上通常要近似（把非线性项线性化或用多项式逼近），近似误差进了闭环，就会出现这种「转不出去」的行为。</li>
+      <li><strong>抽条</strong>：轨迹被压扁、畸变，形状还在但比例不对。这正好对应「只做线性变换」的局限——它能把线性系统搬过去，但碰上非线性的姿态动力学，等价性只在局部成立，全局形状就走样了。</li>
+      <li><strong>合适</strong>：形状与不加密的基准基本重合，这正是第 6.3 节那张表里 1.1091 这个数字的图形版本。</li>
+    </ul>
+    <p>分享人还顺带把「计算量」这件事落到了图上：「前面不是说同态加密那个计算量比较大？从这种看，它计算量确实很大。」——这是用轨迹的粗糙程度反过来佐证计算开销，属于现场即兴的观察，不是论文里的论证。</p>
+
+    <h3>7.2 老师的一句评述，抵得上半篇局限</h3>
+    <p>老师在这一段的评述，把本讲前面所有线索收在一句话里：</p>
+    <div class="callout callout-key">
+      <h4>🔑 「比例关系还是在」</h4>
+      <p>「这六个 state 成比例的好理解，因为它整套都是<strong>仿射</strong>的，本来 $x$ 变成 $ax+b$，所以整体成这种线性的比例好理解。」</p>
+      <p>后面在学生提出「每传十个数据就换一组 $P$、$t$ 重算」时，老师的回答是：「<strong>但它那个成比例的关系还是在的，你这样子……那个零点问题还是没有保证啊。</strong>」紧接着补了一句更狠的：「<strong>只要用这套线性的办法，而且是可以的。</strong>」</p>
+    </div>
+    <p>这段话为什么重？因为它指出了一件很容易被忽略的事：<strong>换钥匙不改变几何。</strong>你可以每一步换一组 $(P,t)$，可以让攻击者永远追不上当前这把钥匙——但每一次观测仍然是一个仿射像，两条曲线之间「拉伸 + 平移」的关系在每一段内部照样成立。攻击者要做的不是猜钥匙，而是<strong>在每一段内部做差分、做比例拟合</strong>，把不变量提出来。</p>
+    <p>而不变量恰恰是最值钱的东西：<strong>相似变换保谱</strong>。$P_{x}$ 怎么换，$\bar{f}$ 的线性化在平衡点处的特征值都只是原系统特征值的像（相差一个相似变换）。极点、零点、稳定性裕度、甚至部分模态形状，全都在这层「换个坐标」的操作下原封不动。</p>
+
+    <h3>7.3 四条被承认的局限</h3>
+    <p>分享人最后一段讲得很快，但每一条都很重。整理成表：</p>
+    <table>
+      <thead><tr><th>#</th><th>局限</th><th>现场原话的意思</th><th>它砍掉了什么</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td><strong>没有分析攻击者能猜出什么</strong></td><td>「作者也说了，没有分析这种事」——指老师反复追问的「它能猜出来啥」</td><td>威胁模型只做到 Assumption 1，没有刻画「会推断的攻击者」</td></tr>
+        <tr><td>2</td><td><strong>更一般的非线性问题保护不了</strong></td><td>「还有几个就是更一般的非线性问题，保护不了」</td><td>本文的「非线性」限定在控制仿射 $f(x)+g(x)u$，再一般就不成立</td></tr>
+        <tr><td>3</td><td><strong>保护不了极点与零点</strong></td><td>「因为他做的这些变换都是<strong>相似变换</strong>，它的那个（谱）是不变的，所以他保护不了极点和零点」</td><td>系统的动态特征（谱）完全暴露，掩码只改了坐标没改动力学</td></tr>
+        <tr><td>4</td><td><strong>「非线性」名不副实</strong></td><td>老师的评述：$f$、$g$「就像个摆设」，换成 $Ax+Bu$ 整套方法一模一样</td><td>方法对非线性是「兼容」，不是「利用」；对线性系统优势不明显</td></tr>
+      </tbody>
+    </table>
+
+    <p>第四条需要单独展开，因为它是全场最尖锐的一击，而且它不是来自论文，是来自现场。</p>
+    <p>老师的原话大意是：这东西虽然说非线性 MPC，但我没看出它非线性的特点；整个过程里非线性一点处理的痕迹都没有，也没有专门为非线性做什么特殊处理；<strong>「我感觉它那个 $f$、$g$ 就像个摆设，你但凡是个线性函数也一样做」</strong>。分享者的回应是：「没提，他文章中就这样算的。」老师接着把话说死：「如果现在这篇文章把 $f$ 和 $g$ 换成矩阵 $A$ 和 $B$，或者 $Ax+Bu$，那整套方法是一模一样的呀。」回答：「哦，是一样的。」</p>
+    <p>然后老师又追了一句关键的：$f$、$g$ 有没有讲什么特点——连续性、凸性、Lipschitz 一类？翻遍论文，答案是<strong>只说了「非线性连续方程」</strong>，没有更多。</p>
+    <p>把这段和 3.4 节那个 callout 对起来看，会发现它<strong>不是挑刺，而是精确</strong>：整套证明从头到尾只用了「仿射 + 可逆」，从没碰过 $f$、$g$ 的内部结构。这不是疏漏，这是方法的本质——它是一套<strong>坐标变换</strong>技术，不是一个<strong>非线性</strong>技术。所以「nonlinear」这个词在标题里的准确含义是「不要求 $f,g$ 是线性的」（即适用范围更宽），而不是「利用了非线性结构」（即性能更好）。这两件事差别巨大，而论文的标题容易让人读成后者。</p>
+
+    <div class="callout callout-intuition">
+      <h4>💡 一个学生提议，和它为什么打不穿</h4>
+      <p>讲完局限，一位学生提了个很自然的想法：既然 $\{P_{x},P_{u}\}$ 会泄露，那能不能<strong>每传十个、二十个、三十个数据，就换一组 $P$、$t$ 重新计算</strong>？</p>
+      <p>老师的回答是：「但它那个成比例的关系还是在的，你这样子……那个零点问题还是没有保证啊。」</p>
+      <p>为什么换钥匙不管用？分两层看。<strong>第一层</strong>：换钥匙只是换坐标，每一段内部仍然是仿射像，差分、比例拟合、谱估计这些操作在段内照样能做；换钥匙只增加了「段与段之间要对齐」这一点点麻烦。<strong>第二层</strong>：更根本的是，<strong>被保护的对象错了</strong>。攻击者真正想要的往往不是某一步的 $x(k)$，而是「这个系统是什么」——极点在哪、零点在哪、什么模态衰减慢。而这些是相似变换下的不变量，你把坐标换来换去，它们一动不动。换钥匙防的是「点反解」，防不了「谱推断」。</p>
+      <p>这也是为什么第 2 节那个「$\infty$-多样性」的度量，虽然数学上无懈可击，工程上却只能算半个答案：它度量的是「点」，而攻击者要的是「结构」。</p>
+    </div>
+  </div>
+
+  <div id="sec8" class="section-card">
+    <h2>8. 两段问答：攻击者 B 是谁，以及「被偷了多少你外面不知道」</h2>
+    <p>局限讲完，进入自由提问。这一段有三轮，前两轮把「威胁模型」这个词从抽象拉到了具体，第三轮是关于下次会议安排——但它顺带说明了「图六复现」被排进了议程。</p>
+
+    <h3>8.1 「攻击者 B 是什么意思」</h3>
+    <p>一位同学问得很直接：PPT 最前面讲两个攻击者，一个是窃听的，另一个是「好奇的那个云端」——<strong>右边那个攻击者 B，这一部分是什么意思？</strong></p>
+    <p>分享者的第一反应把它理解成了「篡改」：攻击者 A 是在传输过程中有人窃取你的数据，那云端是不是也会篡改你的 $u(k)$？</p>
+    <p>老师当场把这个理解纠了回来，而且纠得很准：</p>
+    <div class="callout callout-note">
+      <h4>📝 现场原话（大意整理）</h4>
+      <p>「我觉得不是这个意思，它就是 <strong>curious</strong>——它想说的是这个云端它不一定能害你，但是它对你的信息比较好奇。所以它可能比较想精确地知道关于你的一切信息。所以你看，它是能知道你的所有信息，但是它不一定会改，不一定会恶意去改你。它的（这个）外部窃听者是另外一种。」</p>
+      <p>然后总结成一句极简的话：「<strong>其实讲说两种人嘛。</strong>」</p>
+    </div>
+    <p>这段纠正之所以重要，是因为「honest but curious」这个密码学标准假设经常被读错。<strong>honest</strong> 指的是<em>协议层面</em>：它老老实实按你给的算法算，不会偷偷改你的数据、不会给你错的结果；<strong>curious</strong> 指的是<em>信息层面</em>：它会把你给它的每一条数据都存下来、看一遍、能推就推。这两件事不矛盾——一个完全守规矩的服务器，照样可以把你所有的输入输出的副本留一份。</p>
+    <p>所以「加密防篡改」是一个常见误解。加密防的是<strong>看</strong>，不是<strong>改</strong>。要防改，需要的是可验证计算、冗余校验、或者多方交叉验证——那是另一条技术路线，本文一个字都没涉及。</p>
+
+    <h3>8.2 老师补的那一层：真正的问题是你不知道被偷了多少</h3>
+    <p>纠完概念，老师顺着往下讲了一层，这段是全场最有分量的即兴评述：</p>
+    <p>「其实这个问题我感觉它还有一个隐患，就是它这个云端，比如说它可以传给你错的数据。那传给你错的不在于你加不加密——如果你不加密，我不是也可以给你些错的嘛？<strong>那这个云是它买的一种服务呀</strong>，你买的服务本身，你如果一直算得不好，我就不要你了呀。对吧？那你肯定是得给我提供让我满意的这个 $u(k)$ 的服务。但是<strong>我的信息被你偷去了多少，那这个我是外部不知道的。</strong>」</p>
+    <p>接着是一个所有人都能立刻共鸣的类比：</p>
+    <p>「就跟用手机一样。比如说 GPT 一直给你很好的答案，但它到底偷了你多少信息，你其实是不清楚的。它有没有用你的信息去做额外的事情，这你不知道的，对吧？<strong>但是它服务好你就一直用它嘛，它如果一直骗你，你就换 Cloud 了嘛。</strong>」</p>
+
+    <div class="callout callout-key">
+      <h4>🔑 这段话把隐私问题的困难说透了</h4>
+      <p><strong>服务质量是可观测的，信息损失是不可观测的。</strong>延迟能测、精度能测、代价能测、轨迹能画——所以「云算得好不好」这件事有外部证据，市场机制（换一家）能解决。但「它从我这里拿走了多少」没有任何外部证据：没有仪表、没有告警、没有事后审计的入口。</p>
+      <p>这正是这篇论文为什么要造一个<strong>度量</strong>而不是造一个<strong>系统</strong>：既然测不出来，就只能在模型里证。而一旦是在模型里证，证的是什么、没证什么，就变得无比重要——这就是第 9 节要收的账。</p>
+    </div>
+
+    <h3>8.3 还有一问没有展开</h3>
+    <p>现场关于「攻击者 A」的追问只到「长期监听、攒够样本再慢慢反推」为止。攒多少样本才够、反推的计算复杂度是多少、如果攻击者知道系统是四旋翼（有很强的物理先验）会不会大幅加速——<strong>这些都没有展开</strong>。老师说了一句「其实讲说两种人嘛」就把话题收住了。</p>
+    <p>这不是遗漏，而是这类分享的常态：威胁模型一旦往「有先验的攻击者」方向走，就会立刻撞上 Assumption 1 那道墙，而墙后面是另一篇论文的工作量。<strong>现场未展开，本节如实保留这个空白。</strong></p>
+
+    <h3>8.4 下次会议：12 月 6 日早上十点</h3>
+    <p>最后是事务性的收尾，但值得记一笔，因为它把第 6.4 节那个未解问题接上了：</p>
+    <div class="callout callout-note">
+      <h4>📝 现场约定</h4>
+      <p>「这个礼拜天行不行？」「我可以，然后礼拜天稍微晚一点点，早上大概十点钟开始。」……「<strong>那我们就十二月六号早上十点啊。</strong>」</p>
+      <p>在这个时间点之前的待办，就是老师当场布置的那件事：<strong>把论文给的参数拿去把仿真做一遍，看看「图六」长什么样。</strong>换句话说，本讲第 6.4 节留下的那个空白，被排进了下一次组会的议程——而这次分享里没有答案。</p>
+    </div>
+  </div>
+
+  <div id="sec9" class="section-card">
+    <h2>9. 收口：四条贡献与四道裂缝</h2>
+    <p>两讲合起来，这篇 Automatica brief paper 的全部内容就在这里了。它的贡献可以整齐地列成四条，而它的裂缝也恰好是四条——而且每一条裂缝都长在某一条贡献的接缝上。这种对称不是巧合，是因为它的强度来源与弱点来源是同一个东西：<strong>仿射可逆</strong>。</p>
+
+    <h3>9.1 四条贡献</h3>
+    <table>
+      <thead><tr><th>#</th><th>贡献</th><th>落在哪一讲</th><th>它的分量</th></tr></thead>
+      <tbody>
+        <tr><td>C1</td><td>把「等价重构」从线性系统推到<strong>非线性控制仿射系统</strong>，代价是一般二次型，约束覆盖状态、输入、终端三处</td><td>1/2（slide 03–07）</td><td>这是论文标题里「nonlinear」的全部实际内容：适用范围变宽，不是性能变好</td></tr>
+        <tr><td>C2</td><td><strong>Lemma 1</strong>：P-2 与 P-1 同解，最优解一一对应、代价同值</td><td>1/2（slide 09）</td><td>让「云端算别的问题、本地解码」这条路在数学上站得住</td></tr>
+        <tr><td>C3</td><td>一套可写下来的<strong>隐私度量</strong>：候选集基数 $\infty$ + 直径 $\infty$，并给出两条构造性证明</td><td><strong>本讲（slide 10–14）</strong></td><td>把「保护得好不好」从形容词变成可以证伪的命题</td></tr>
+        <tr><td>C4</td><td><strong>输出反馈扩展</strong>（Theorem 2）+ 四旋翼验证与开销对比</td><td><strong>本讲（slide 15–16）</strong></td><td>证明这套掩码不只配状态反馈；并用 1402 倍的时间差划出与同态加密的分界</td></tr>
+      </tbody>
+    </table>
+    <p>C3 是这篇论文真正独有的东西。C1 是工程上的推广（把已有框架的适用域拓宽），C2 是必须有的配套（不然整个架构没有合法性），C4 是必要的验证（不然没人相信它能跑）。只有 C3 是<strong>新的知识</strong>：在此之前，「仿射掩码保护了多少」只有直觉，没有度量。</p>
+
+    <h3>9.2 四道裂缝</h3>
+    <table>
+      <thead><tr><th>#</th><th>裂缝</th><th>长在哪条贡献上</th><th>后果</th></tr></thead>
+      <tbody>
+        <tr><td>F1</td><td><strong>整个 $\infty$ 依赖 Assumption 1</strong>：攻击者被假设为不做代数推断（第 2.4 节）</td><td>C3</td><td>定理的准确表述必须加定语；会推断的攻击者不在保护范围内</td></tr>
+        <tr><td>F2</td><td><strong>相似变换保极点零点</strong>：换坐标不改动力学（第 7.2 节）</td><td>C1 + C3</td><td>系统的谱、稳定性裕度、模态几乎全暴露；换钥匙也救不了</td></tr>
+        <tr><td>F3</td><td><strong>「非线性」只是兼容，不是利用</strong>：$f,g$ 在证明里从未被展开（第 3.4、7.3 节）</td><td>C1</td><td>换成 $Ax+Bu$ 方法一模一样；对线性系统的相对优势很有限</td></tr>
+        <tr><td>F4</td><td><strong>图六不成比例，作者没有解释</strong>：复现任务被排到下一次组会（第 6.4 节）</td><td>C4</td><td>仿射掩码本应严格保比例；异常处可能指向实现细节或约束处理，目前无答案</td></tr>
+      </tbody>
+    </table>
+
+    <p>把四道裂缝排在一起看，会发现 F1 与 F2 是同一条根：<strong>这套方法保护的是「坐标」，不是「结构」</strong>。它让攻击者无法确定「此刻这个数是多少」，但它无法阻止攻击者确定「这个系统是个什么系统」。前者是点，后者是流形。隐私研究的难点几乎全在后者——因为攻击者真正想要的，往往正是后者。</p>
+    <p>F3 与 F4 则是另一条根：<strong>这套方法是一次「坐标搬运」，不是一次「结构改造」</strong>。搬运的好处是它几乎不挑对象（任何控制仿射系统都行），坏处是它对对象的任何性质都不产生新信息——包括那些会暴露隐私的性质。</p>
+
+    <h3>9.3 所以这篇论文到底值不值</h3>
+    <p>值得，但要按它真实的分量来估。</p>
+    <p>它的价值不在于「保护得多好」——按 F1、F2 看，它能保护的比标题暗示的要少。它的价值在于<strong>第一次把「云能不能不知道我在算什么」这个问题，拆成了两个可以写下来的条件</strong>，并且证明了这两个条件在仿射掩码下成立。在它之前，「仿射掩码保护隐私」是一句口号；在它之后，这句话有了一个可以被反驳的形式：你只要举出一个攻击，能从 $\bar{x}$、$\bar{u}$ 唯一确定 $x$、$u$，或者能把候选集的直径压到有限，定理就垮了。这正是好理论该有的样子——<strong>它把自己暴露在证伪之下。</strong></p>
+    <p>而它的四道裂缝，恰好都在「证伪」这一侧：F1 是一个具体的攻击假设的松动，F2 是一个具体的攻击（谱估计），F3 是一个具体的反例（换成线性系统方法不变），F4 是一个具体的、尚未完成的实验。四条都不是「可能有问题」，都是「已经知道问题在哪、只是还没解决」。</p>
+    <p>对做控制的人来说，这篇论文最可迁移的一课也许不是那两个证明，而是它的<strong>问题组织方式</strong>：先证等价（保证算得对），再证不可反推（保证看不出来），最后用仿真把两者画在同一张图上（重合与分离）。这个三段式，可以套到任何「把计算外包出去、又不想交出数据」的场景上——联邦估计、隐私滤波、外包优化，骨架都一样。</p>
+
+    <h3>9.4 作者自己在最后一页列的「三贡献、三待解」</h3>
+    <p>上面 9.1 / 9.2 两张表是把两讲内容重新组织后的结果。分享 PPT 的倒数第二页（slide 18）标题就叫<strong>「三个贡献，三个待解」</strong>，是作者自己的收口方式——比我们拆的四条贡献 + 四道裂缝更粗，但有两处是上面两张表没有直接覆盖的，值得单独抄下来。</p>
+    <table>
+      <thead><tr><th>文章做了什么</th><th>作者承认的边界</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>
+            <strong>01 首个非线性云 MPC 隐私方案</strong><br>覆盖一般二次代价与状态 / 输入约束
+          </td>
+          <td>
+            <strong>保护不了极点 / 零点</strong><br>线性化后的系统特征仍可能被推出来
+          </td>
+        </tr>
+        <tr>
+          <td>
+            <strong>02 新的隐私度量</strong><br>$\infty$-多样性 + 无界直径，适合连续值系统
+          </td>
+          <td>
+            <strong>没有考虑不确定性</strong><br>鲁棒 MPC、随机 MPC 尚未覆盖
+          </td>
+        </tr>
+        <tr>
+          <td>
+            <strong>03 扩展到输出反馈</strong><br>输出 / 状态 / 输入三者同时受保护
+          </td>
+          <td>
+            <strong>依赖「变换参数保密」</strong><br>侧信息攻击、参数泄露后的后果未分析
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    <p>两条新信息，补进 9.2 的裂缝表里正好：</p>
+    <ul>
+      <li><strong>「没有考虑不确定性」= 一道我们没列的裂缝。</strong>整套推导建立在确定性模型 $x_{i+1}=f(x_{i})+g(x_{i})u_{i}$ 上，$f,g$ 是精确已知的。一旦有过程噪声或模型误差，等价性（Lemma 1）和隐私性（Theorem 2）都要在随机意义上重新表述——而论文没有做。这不是小修补：鲁棒 MPC 的 min-max 结构、随机 MPC 的期望代价，在仿射掩码下都会变成另一种形状的问题，$\bar{J}$ 和 $\bar{f}$ 的配平关系不一定还成立。作者自己把它列为「待解」，等于承认这套方法目前只覆盖确定性世界。</li>
+      <li><strong>「依赖变换参数保密」= F1 的另一面，而且更严重。</strong>F1 说的是「假设攻击者不做代数推断」，这一条说的是「假设 $(P,t)$ 本身没泄露」。注意 Assumption 1 里明确写了攻击者对 $(P,t)$ 没有任何先验知识——整个 $\infty$-多样性都建立在这个前提上。可这篇论文<strong>没有分析参数一旦泄露会发生什么</strong>，也没有分析侧信息攻击（比如攻击者通过长期观测 $\bar{x}$ 的统计特性、或者通过云端的多次任务复用，反推 $P$ 的结构）。换句话说：密钥管理这一层被整篇跳过了。</li>
+    </ul>
+    <p>把作者自己的三条边界和 9.2 的 F1–F4 对照着看，会发现它们能一一挂上去：极点零点 ↔ F2；参数保密 ↔ F1；线性化特征 ↔ F2 的后半句；不确定性 ↔ 新增的第五条（不在 F1–F4 里，因为它是<em>模型假设</em>层面的缺口，不是<em>代数结构</em>层面的）。而 F3（非线性只是兼容）和 F4（图六不成比例）连作者自己都没提——前者太尖锐，后者还没查清。</p>
+
+    <div class="callout callout-key">
+      <h4>🔑 系列 37 到此结束</h4>
+      <p>上一讲给了「等价」，这一讲给了「隐私」。两者合起来是这篇 paper 的全部主张，而两者用的是<strong>同一台机器</strong>——仿射可逆。这既是它优雅的地方（一套代数同时解决两个问题），也是它的天花板所在（同一个假设同时限制了两边）。</p>
+      <p>系列 37 只有这两讲，没有第三讲。但第 6.4 节那个「图六」的问题还开着——按现场约定，它会在 12 月 6 日早上十点的那次组会上有个交代。</p>
+    </div>
+  </div>
+
+  <div id="quiz" class="section-card exercise-box">
+    <h2>📝 练习与自测</h2>
+
+    <div class="exercise">
+      <h4>练习1（概念）：为什么「等价」对「隐私」一点忙都帮不上</h4>
+      <p>(a) Lemma 1 是一个「同解」结论：P-2 的最优解逆映射回去就是 P-1 的最优解。请说明这句话为什么<strong>对攻击者最有利</strong>，而不是对防御者最有利。</p>
+      <p>(b) 本讲说「等价性证明与隐私性证明用的是同一台机器，方向相反」。这台「机器」具体指什么？两个方向分别是什么？</p>
+      <p>(c) 一个系统如果满足 Lemma 1（P-2 与 P-1 同解），是否至少保证了「攻击者算不出 $u$」？请给出判断并说明理由。</p>
+      <details class="exercise-answer">
+        <summary>点击查看答案</summary>
+        <p><strong>(a)</strong> 因为 Lemma 1 的内容是「存在一个<strong>明确的、可执行的</strong>逆映射 $u=P_{u}^{-1}\bar{u}-t_{u}$，把 $\bar{u}^{*}$ 送回 $u^{*}$」。这句话本身就是攻击者想要的操作手册：只要他知道 $(P,t)$，他做的动作与本地解码器一模一样。防御方从这句话里得到的是「解能用」，攻击方得到的是「怎么解」。同一句话，两边都能用，而攻击方用起来更省事——他不需要算 MPC，只需要做一次矩阵乘法和一次平移。</p>
+        <p><strong>(b)</strong> 这台机器是「<strong>仿射可逆</strong>」——即 $x\leftrightarrow\bar{x}$ 之间的双射 $\bar{x}=P_{x}(x+t_{x})$。方向一（正）：给定 $(x,u)$ 与 $(P,t)$，算出 $(\bar{x},\bar{u})$，这是加密方向，用来证明「云端算的是等价问题」；方向二（逆）：给定 $(\bar{x},\bar{u})$ 与「某组」$(P,t)$，算出「某组」$(x,u)$，这是解密方向，用来证明「候选解有无穷多」。注意方向二里的 $(P,t)$ 是<em>任取的</em>，不是真的那一组——这一点是全部隐私性的来源。</p>
+        <p><strong>(c)</strong> 不保证。同解只说明「从问题到解」的映射是良定的，不说明「从观测到问题」的映射是良定的。攻击者面对的恰恰是后一个映射（逆问题），而它在这个架构下<strong>故意</strong>被做成了不良定的（候选集无穷）。这两件事不但不冲突，还必须同时成立才构成一个有意义的隐私方案：问题良定 → 云端算得对；逆问题不良定 → 攻击者看不出来。反过来，如果同解都不成立，那连「云端算的东西有没有用」都无法确认，隐私就无从谈起。</p>
+      </details>
+    </div>
+
+    <div class="exercise">
+      <h4>练习2（数值）：68 个实数怎么凑出来，三个数字怎么读</h4>
+      <p>(a) 论文说四旋翼算例里「$P_{x}$ 块对角，整个秘密 68 个实数」。已知 $n=12$、$m=4$，请按「$P_{x}$ 为 4 个 $3\times3$ 块 + $t_{x}\in\mathbb{R}^{12}$ + $P_{u}$ 为 $4\times4$ 满阵 + $t_{u}\in\mathbb{R}^{4}$」逐项加总，验证是否恰好等于 68。</p>
+      <p>(b) 如果 $P_{x}$ 不做块对角、而取满的 $12\times12$，秘密一共多少个实数？是原来的几倍？</p>
+      <p>(c) 对比表给出 Method 1 = 2.9260 / 69.9666 ms，Method 2 = 1.2116 / 0.0510 ms，Proposed = 1.1091 / 0.0499 ms。请算出：Method 1 相对 Proposed 的<strong>代价倍数</strong>与<strong>时间倍数</strong>；Method 2 相对 Proposed 的<strong>代价降幅（%）</strong>与<strong>时间降幅（%）</strong>。</p>
+      <p>(d) 采样周期是 0.1 s。Method 1 单步 69.9666 ms 意味着什么？请用一句话说清它对「能不能实时跑」的影响。</p>
+      <details class="exercise-answer">
+        <summary>点击查看答案</summary>
+        <p><strong>(a)</strong> $P_{x}$：$4\times 3\times 3 = 36$；$t_{x}$：$12$；$P_{u}$：$4\times 4=16$；$t_{u}$：$4$。合计 $36+12+16+4=\mathbf{68}$ ✓。这个加总正好闭合，说明「4 个 $3\times3$ 块」这个读法与「68」这个总数是自洽的——而 12 维状态恰好分成四组三元组（位置、姿态、速度、角速度），分块也有物理含义。</p>
+        <p><strong>(b)</strong> $12\times12=144$，于是 $144+12+16+4=\mathbf{176}$。$176/68 \approx 2.59$，接近<strong>三倍</strong>。所以块对角这个设计，是用「牺牲跨组混合」换来「参数规模降到约 39%」。这是一次明确的工程取舍，不是随手的选择。</p>
+        <p><strong>(c)</strong> 代价倍数：$2.9260/1.1091 \approx \mathbf{2.64}$ 倍。时间倍数：$69.9666/0.0499 \approx \mathbf{1402}$ 倍。Method 2 代价降幅：$(1.2116-1.1091)/1.2116 = 0.1025/1.2116 \approx \mathbf{8.46\%}$。时间降幅：$(0.0510-0.0499)/0.0510 = 0.0011/0.0510 \approx \mathbf{2.16\%}$。</p>
+        <p><strong>(d)</strong> 采样周期 100 ms，Method 1 单步就要 69.97 ms，<strong>占掉了周期的 70%</strong>，剩下的 30 ms 要留给传感、通信、执行与所有其他任务——实际上等于把控制回路吃满，没有任何余量，一旦有抖动就会丢拍。而 Proposed 的 0.0499 ms 只占周期的 0.05%，差了两个半数量级。这就是「能不能实时跑」的分界线：不是「快一点慢一点」，而是<strong>能不能装进一个采样周期</strong>。</p>
+      </details>
+    </div>
+
+    <div class="exercise">
+      <h4>练习3（推理 + 数值）：直径为什么必须用 min，以及差分为什么能打穿它</h4>
+      <p>(a) 设 $n=m=1$、$\kappa=0$，故 $w=(x,u)\in\mathbb{R}^{2}$。候选 $A=(x,u)=(0,0)$，候选 $B=(x,u)=(M,0)$。求 $|w-w'|_{\min}$，并说明这个值对直径有没有贡献。</p>
+      <p>(b) 若要这一对的 $|w-w'|_{\min}$ 等于 $M$，$B$ 应该取成什么？</p>
+      <p>(c) 由此说明：为什么用 min 而不是 max，能让「直径无穷」成为一个<strong>更强</strong>的隐私要求？请用一句话概括两者度量的对象差别。</p>
+      <p>(d) 证明（二）的 $\infty$ 完全来自偏移量 $t$。但攻击者手里是一整段观测，可以做差分 $\bar{x}(k)-\bar{x}(k')=P_{x}(x(k)-x(k'))$。请说明这个操作对「直径无穷」这个结论意味着什么，以及为什么这不代表论文算错了。</p>
+      <details class="exercise-answer">
+        <summary>点击查看答案</summary>
+        <p><strong>(a)</strong> 两个坐标的差分别是 $|0-M|=M$ 与 $|0-0|=0$，取 min 得 $\mathbf{0}$。所以这一对<strong>对直径毫无贡献</strong>——尽管 max 会给出 $M$。原因很直接：攻击者已经确知 $u=0$，输入通道彻底泄露了。</p>
+        <p><strong>(b)</strong> 必须让<strong>两个坐标都</strong>差 $M$，即 $B=(x,u)=(M,M)$。这时两个差都是 $M$，min 才是 $M$。这一点是证明（二）里那个「$t_{x}-t'_{x}=M\mathbf{1}_{n}$、$t_{u}-t'_{u}=M\mathbf{1}_{m}$」构造的全部理由——必须把所有分量一起拉开，只拉一个没有用。</p>
+        <p><strong>(c)</strong> max 度量的是「<strong>最不确定的那一维</strong>有多不确定」，min 度量的是「<strong>最确定的那一维</strong>有多不确定」。攻击者永远从最确定的维度下手，所以只有后者才是有效的隐私保证。用 max 的话，只要有一个坐标泄露得离谱，另外 $16(\kappa+1)-1$ 个坐标全被精确确定也照样「直径无穷」——那显然是假的保护。</p>
+        <p><strong>(d)</strong> 这个差分把 $t_{x}$ <strong>彻底消掉</strong>了，而 $t$ 正是直径证明的唯一来源（4.5 节）。所以对会做差分的攻击者，「$\operatorname{Diam}=\infty$」这个结论<strong>不能直接搬用</strong>——他面对的方程组里根本没有 $t$。这不代表论文错了，因为 Assumption 1 明确把「代数推断」排除在攻击者能力之外，而差分正属于这一类。但它意味着：<strong>定理的结论是条件性的，工程落地时必须重新评估</strong>。更麻烦的是，差分之后剩下的 $P_{x}$ 恰好是相似变换的那一部分——它保谱，于是极点零点照样暴露（F2）。两条裂缝在这里合成了一条。</p>
+      </details>
+    </div>
+
+    <div class="exercise">
+      <h4>练习4（工程）：输出反馈的维度核对与 $\bar{\sigma}_{y}$ 的必要性</h4>
+      <p>(a) 已知 $C\in\mathbb{R}^{p\times n}$、$H\in\mathbb{R}^{n\times p}$、$P_{x}\in\mathbb{R}^{n\times n}$。请给出 $P_{y}$、$\bar{C}$、$\bar{H}=P_{x}HP_{y}^{-1}$、$\bar{\sigma}_{y}$ 的维度，并说明为什么 $P_{y}$ <strong>不能</strong>取 $n\times n$。</p>
+      <p>(b) 从 $\bar{y}=P_{y}(Cx+t_{y})$ 与 $x=P_{x}^{-1}\bar{x}-t_{x}$ 出发，推出 $\bar{C}=P_{y}CP_{x}^{-1}$ 与 $\bar{\sigma}_{y}=P_{y}(t_{y}-Ct_{x})$。</p>
+      <p>(c) 如果握手时<strong>漏发</strong> $\bar{\sigma}_{y}$，云端的观测器会发生什么？请具体说明误差的性质（会发散吗？会报警吗？）。</p>
+      <p>(d) 为什么「输出反馈」这个 extension 不是「把 $x$ 换成 $y$」这么简单？请从握手清单里多加的三项说清它的实质。</p>
+      <details class="exercise-answer">
+        <summary>点击查看答案</summary>
+        <p><strong>(a)</strong> $P_{y}\in\mathbb{R}^{p\times p}$（它作用在 $p$ 维输出上）；$\bar{C}\in\mathbb{R}^{p\times n}$（与 $C$ 同型）；$\bar{H}\in\mathbb{R}^{n\times p}$（$n\times n$ 乘 $n\times p$ 乘 $p\times p$，与 $H$ 同型）；$\bar{\sigma}_{y}\in\mathbb{R}^{p}$。$P_{y}$ 不能取 $n\times n$，因为 $y$ 只有 $p$ 维——拿一个 $n\times n$ 的矩阵去乘一个 $p$ 维向量，维度直接不成立。只有当 $p=n$（输出通道数与状态数相同）时两者才同阶，而那时「输出反馈」也就退化成状态反馈了。</p>
+        <p><strong>(b)</strong> 代入：$\bar{y}=P_{y}\left(C(P_{x}^{-1}\bar{x}-t_{x})+t_{y}\right)=P_{y}CP_{x}^{-1}\bar{x}+P_{y}\left(t_{y}-Ct_{x}\right)$。第一项对 $\bar{x}$ 是线性的，系数为 $\bar{C}=P_{y}CP_{x}^{-1}$；第二项与 $\bar{x}$ 无关，是常数偏置，即 $\bar{\sigma}_{y}=P_{y}(t_{y}-Ct_{x})$。</p>
+        <p><strong>(c)</strong> 云端算出的残差会变成 $\bar{y}-\bar{C}\hat{\bar{x}}=P_{y}C(x-\hat{x})+P_{y}(t_{y}-Ct_{x})$，比正确值多出一个<strong>恒定偏置</strong>。这个偏置与 $k$ 无关，于是每一步观测器都朝<strong>同一个方向</strong>多修正一点，$\hat{x}$ 会稳稳地收敛到一个错误的位置上。<strong>它不会发散，也不会报警</strong>——这正是最危险的地方：系统看起来一切正常，轨迹平滑、代价有限，只是控制量整体偏了。这类「安静地错」比崩溃难查得多，也解释了为什么握手清单里的每一项都不能省。</p>
+        <p><strong>(d)</strong> 实质是「<strong>把观测器也搬进掩码坐标</strong>」，而不是「把观测换掉」。多加的三项正好对应观测器的三个部件：$\bar{C}$ 是「预测输出」在掩码坐标里的形式，$\bar{H}=P_{x}HP_{y}^{-1}$ 是「修正增益」的共轭形式，$\bar{\sigma}_{y}$ 是偏移量在两次掩码之间没对齐的那部分。少任何一项，云端跑的都是<em>另一个</em>观测器——它会正常运行，只是估计是错的。所以这一步不是「换个输入」，而是「换一套坐标系重建一个等价系统」。</p>
+      </details>
+    </div>
+
+    <div class="exercise">
+      <h4>练习5（判断）：如果让你去复现「图六」，第一步查什么</h4>
+      <p>(a) 老师判断「第六张图不成比例」的依据是「整套都是仿射的，$x$ 变成 $ax+b$，所以整体成比例」。请把这个依据写成式子，并说明它对哪些情形成立、对哪些情形<strong>不</strong>成立。</p>
+      <p>(b) 如果实际复现出来的「图六」是成比例的，那么最可能的解释是什么？如果不成立，又该往哪几个方向查？各举两条。</p>
+      <p>(c) 为什么老师没有当场给出答案，而是要求「按论文参数复现一遍」？从「论文只说了什么」的角度回答。</p>
+      <details class="exercise-answer">
+        <summary>点击查看答案</summary>
+        <p><strong>(a)</strong> $\bar{x}_{i}(k)=\sum_{j}(P_{x})_{ij}x_{j}(k)+(P_{x}t_{x})_{i}$。当 $P_{x}$ 的对应块是<strong>标量（或 $pI$）</strong>时，它退化为 $\bar{x}_{i}(k)=p\,x_{i}(k)+p\,t_{x,i}$——严格的「拉伸 + 平移」，两条曲线逐点成比例。当该块<strong>含非对角元</strong>时，$\bar{x}_{i}$ 是多个 $x_{j}$ 的线性组合，两条曲线<strong>本来就不该</strong>逐点成比例。所以「成比例」这个判据只在「块是标量」的前提下成立；而这个前提，论文并没有逐块说明。</p>
+        <p><strong>(b)</strong> 若复现出来成比例：最可能的解释是老师看到的「不成比例」来自<strong>读图</strong>而非数据——例如第六张画的是两个不同的量（参考轨迹 vs 掩码轨迹）、纵轴尺度不同、或峰值附近接近零导致视觉放大。若不成立（确实不成比例），可查的方向有：① 该通道的 $P_{x}$ 块含非对角元，掩码量是多个状态的混合，本就不成比例；② 约束在<strong>原坐标</strong>施加（$0\le u\le 10$），而 $\bar{\mathcal{U}}=\{P_{u}(u+t_{u})\mid u\in\mathcal{U}\}$ 一般是<strong>斜的多面体而非盒子</strong>，峰值处最容易触边，触边后两条曲线分岔；③ 仿真里对 $\bar{u}$ 直接做了限幅（错把约束加在掩码量上）；④ 求解器在峰值处未收敛，最后一次迭代的解被画了进去。这四条都是<strong>假设</strong>，不是结论。</p>
+        <p><strong>(c)</strong> 因为论文对这张图<strong>什么都没说</strong>——分享者的原话是「就是计算过程，没讲」「它就是说根据这个仿真说明它这个方法是对的」。也就是说，作者只把这张图当作「结果看起来对」的佐证，没有给出任何可核对的口径（画的是哪两个量、怎么归一化、有没有触边）。在这种情况下，任何解释都是猜测；唯一负责的做法是<strong>拿论文给的参数自己跑一遍</strong>，让数据说话。老师的要求本质上是在说：<strong>当文献只给结论不给口径时，复现是唯一能把它变成知识的方法。</strong></p>
+      </details>
+    </div>
+
+  </div>
+
+  <div class="nav-links">
+    <a href="0053-组内分享-钱李翔-云端MPC隐私保护-1.html" class="prev">← 隐私保护云端 MPC(1/2)：仿射掩码与等价重构</a>
+    <a href="../index.html" class="home-link" style="text-align:center;display:block;margin-top:8px">🏠 返回课程馆</a>
+  </div>
+
+  <div class="foot-note">
+    <p>施老师大课堂 · 研讨会系列 37 · 组内分享（钱李翔，2026-11-28）</p>
+    <p style="font-size:0.8rem;color:var(--text-secondary);margin-top:4px">内容来源：视频转写（Qwen3-ASR，394 条，本节重点用第 300–394 条）+ PPT 版面文字（slide 10–16）+ 论文：Privacy-preserving nonlinear cloud-based model predictive control via affine masking（Automatica 171 (2025) 111939）</p>
+  </div>
+</div>
+<script src="assets/shiclass.js"></script>
+<script src="../shared/lesson-tools.js"></script>
+</body>
+</html>

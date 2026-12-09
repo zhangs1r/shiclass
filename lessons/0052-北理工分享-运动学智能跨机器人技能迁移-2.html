@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>一次示教，多机执行(2/2)：关节空间动力系统与认证执行 · 施老师大课堂</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Serif+SC:wght@600;700;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+
+<link rel="stylesheet" href="assets/shiclass.css">
+
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.10/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.10/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.10/dist/contrib/auto-render.min.js"
+  onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]});"></script>
+</head>
+<body>
+<div class="page">
+
+  <div class="hero">
+    <div class="eyebrow">研讨会系列 · 系列36 · 北理工分享</div>
+    <h1>一次示教，多机执行(2/2)：关节空间动力系统与认证执行</h1>
+    <p class="subtitle">上一讲把关节空间切成了 aspect，切完只是画好了地图。这一讲要在地图上真正跑起来：把一条示教轨迹变成一个会收敛的动力系统，在每个 aspect 里各学一份；再在控制回路里每一拍都问一句「我还在原来那块里吗、我离墙还有多远」，问得过就走，问不过就沿边界贴着走，证不出来就停。最后，这套东西在三台真机上跑了一条小型装配线——而它敢停下来这件事，比它跑成了更值得讲。</p>
+    <div class="hero-meta">
+      <span>📅 2026-11-22</span>
+      <span>🎙️ 北理工分享</span>
+      <span>📚 论文：Demonstrate once, execute on many: Kinematic intelligence for cross-robot skill transfer</span>
+    </div>
+  </div>
+
+  <div class="lead-grid">
+    <div class="callout">
+      <h4>🎯 学完本节，你应能</h4>
+      <ul>
+        <li>说清工作空间动力系统 $\dot{x}=g(x)$ 与关节空间动力系统 $\dot{q}=g(q)$ 的对应关系，并解释为什么后者必须<strong>按 aspect 各写一份</strong>而不是全局一份</li>
+        <li>讲出「动力系统」相对「轨迹复现」多拿到了什么、又交出了什么（提示：交出去的是时间）</li>
+        <li>不看讲义画出认证执行的 A / B / C 三段流水线，指出哪一段离线、哪一段在线、哪一段每个控制周期都跑</li>
+        <li>读懂那张 11 行的耗时表：知道 407 ms 与 702 μs 差在哪、标准差为什么比均值大二十倍、以及为什么「平均 701 μs」这句话在控制周期预算里没有意义</li>
+        <li>按五步（i–v）复述非冗余机器人上的迁移流程，并说明「迁移的不是关节角，是意图加一套流程」</li>
+        <li>讲清「有逆解 ≠ 有安全的连续执行路径」：4 个起点解、2 个目标解、4 个 aspect 里只有 2 个能到</li>
+        <li>区分两种失败（跨奇异面 vs 越关节限位）与两种应对（track-cycle 绕行 vs 安全停止），不把后者当成前者</li>
+        <li>把四条局限各自对应到「被排除在模型之外的那一样东西」，从而说清这套方法的适用边界</li>
+      </ul>
+    </div>
+    <div class="callout">
+      <h4>🔑 核心思想</h4>
+      <p>这一讲的所有工程细节，都在服务同一个分工：<strong>「学」负责意图，「算」负责边界，「查」负责当场的安全</strong>。意图用动力系统写在末端空间，跨机器人不变；边界用 D-H 参数算在关节空间，一台一个样；而每一拍到底能不能走，交给一个不学习的认证回路去查。</p>
+      <p>这个分工带来一个反直觉的结论：<strong>「停下来」是系统的正常输出，不是异常</strong>。因为认证回路能证明的事情只有一件——「存在一条不穿奇异面、不越限位的连续路径」；证不出来的时候，输出「不动」是对这个问题的正确回答，而强行执行等于把「我没证出来」当成「它能行」。这也是这套方法敢上真机的前提，也是它最容易被误读的地方。</p>
+    </div>
+  </div>
+
+  <div class="toc">
+    <h3>📖 目录</h3>
+    <ul>
+      <li><a href="#sec1">1. 从示教到策略：把一条轨迹换成一个动力系统（slide 10）</a></li>
+      <li><a href="#sec2">2. 认证执行：A 预处理 / B 规划 / C 反应式控制（slide 11 流程图）</a></li>
+      <li><a href="#sec3">3. 这笔账要算清：407 ms、702 μs 与 21,787 台机器人（slide 11 耗时表）</a></li>
+      <li><a href="#sec4">4. 非冗余机器人迁移：同一份示教，四次落地（slide 12）</a></li>
+      <li><a href="#sec5">5. 真实多机器人实验：一条小型装配线（slide 13）</a></li>
+      <li><a href="#sec6">6. 有逆解，不代表有安全的连续执行路径（slide 15）</a></li>
+      <li><a href="#sec7">7. 四条贡献与四条局限：把结果的外推边界画出来（slide 16）</a></li>
+      <li><a href="#sec8">8. 现场问答：三个「没有」，与一个关于学术界的问题</a></li>
+      <li><a href="#quiz">📝 练习与自测</a></li>
+    </ul>
+  </div>
+
+  <div id="sec1" class="section-card">
+    <h2>1. 从示教到策略：把一条轨迹换成一个动力系统（slide 10）</h2>
+    <p>上一讲停在一个定义上：track-cycle 是「沿奇异边界绕行、最后回到同一个 aspect」的一整套策略。但绕行只是应急通道，平时走的路还没修。这一页修的就是那条平时的路——它要回答一个问题：<strong>示教给出的是一条末端轨迹，凭什么能变成目标机器人关节空间里的「策略」？</strong></p>
+
+    <p>论文的答案是换掉表示形式：不要那条轨迹，要生成那条轨迹的<strong>规律</strong>。</p>
+
+    <table>
+      <thead><tr><th>工作空间示教</th><th>关节空间执行</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>$\dot{x}=g(x)$<br>任务意图用<strong>全局渐近稳定</strong>的动力系统表示。$x$ 是末端位姿，$\dot{x}$ 是末端速度，$g$ 是一个只依赖当前位置的速度场。</td>
+          <td>$\dot{q}=g(q)$<br><strong>每个可行 aspect 建立一个对应的关节空间策略。</strong>注意这里写的是 $g$ 而不是 $g_{k}$——论文的表格用的是同一个字母，但下一节我们会看到它实际上是「一块一个」。</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h3>1.1 全局渐近稳定这四个字，换来了什么</h3>
+    <p>材料把这条性质的两条用处写得很干脆：<strong>允许从可行初始状态收敛到示教目标</strong>；<strong>对时间与空间扰动具有鲁棒性，小偏差可被动力系统吸收</strong>。分享人在讲这一页时的口语版是：机器人不会逐点复现一条固定轨迹，而是按照一个具有收敛性质的动态规律运动，所以对一定的时间和空间扰动有更强的鲁棒性。</p>
+    <p>把「全局渐近稳定」按标准定义摊开（论文只给了这四个字，下面是标准写法，不是论文原文）：</p>
+    <div class="formula-box">
+      $$\forall\, x(0)\in\mathcal{D}:\quad \lim_{t\to\infty} x(t)=x^{*},\qquad g(x^{*})=0$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">全局渐近稳定的标准表述（本课按定义展开，论文原文只写「globally asymptotically stable」）：定义域 $\mathcal{D}$ 内的任何初值都收敛到唯一的平衡点 $x^{*}$，而 $x^{*}$ 就是示教的目标。</p>
+    </div>
+    <p>这句话里藏着两个可用的东西。第一，<strong>平衡点唯一且等于目标</strong>：所以「策略有没有学对」有一个不需要额外判据的检验——从任意可行初值出发，看它收不收敛到示教终点。第二，<strong>收敛域是定义域</strong>：所以「哪些初值能用这条策略」不是拍脑袋定的，而是由 $\mathcal{D}$ 决定的。第二讲后面所有的 aspect 划分，本质上都是在把 $\mathcal{D}$ 说清楚——一块一个定义域。</p>
+
+    <div class="callout callout-intuition">
+      <h4>💡 交出去的是时间</h4>
+      <p>把轨迹换成速度场，等于把<strong>时间</strong>从表示里删掉了：$\dot{x}=g(x)$ 里没有 $t$，速度只由「现在在哪」决定，跟「已经走了多久」「演示时手有多快」无关。这一手换来的是对时序扰动的不敏感（演示被中途按停、被推一下、被人为放慢，都不影响收敛），代价是<strong>丢掉了时间维度的全部信息</strong>。</p>
+      <p>对推、拾取、放置这类「到位就行」的任务，这笔交易划算。对<strong>投掷</strong>这种「什么时候松手决定成败」的任务，时间恰恰是关键变量——第 5 节会看到，论文的投掷实验里，时间信息是靠示教轨迹的形状（斜着抛出去）隐式带进去的，而不是靠动力学系统显式编码的。这是这套表示的一个真实软肋，也是第 7 节局限四的实验版。</p>
+    </div>
+
+    <h3>1.2 为什么关节空间不能只写一份 g(q)</h3>
+    <p>表面上看，工作空间有 $\dot{x}=g(x)$，关节空间有 $\dot{q}=g(q)$，两边对称，好像只是把同一个速度场换个坐标写一遍。但中间那一步换坐标并不合法。</p>
+    <p>连接两个空间的式子是第 1 讲已经用过的那句话：</p>
+    <div class="formula-box">
+      $$\dot{x}=\mathbf{J}(\mathbf{q})\,\dot{\mathbf{q}}$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">雅可比矩阵把关节速度映射成末端速度（第 1 讲第 6 节用过同一句话；论文未给此式编号）。要把工作空间的速度场搬到关节空间，形式上就要左乘 $\mathbf{J}^{-1}$——而 $\mathbf{J}$ 恰好在奇异面上不可逆，在限位边界上不该用。</p>
+    </div>
+    <p>于是问题来了：$\mathbf{J}^{-1}$ 只在非奇异、不越限的区域内存在，而一个 aspect 的定义正好就是「无奇异、不越限的连通区域」。换句话说，<strong>工作空间的那一份 $g$ 没法一次性搬到整个关节空间，只能一块一块搬</strong>。这就是「每个可行 aspect 建立对应的关节空间策略」的由来——它不是工程上的权宜，而是 $\mathbf{J}$ 的秩在关节空间里分片变化所逼出来的结构。</p>
+    <p>论文的表格用同一个 $g$ 写两行，看起来像一份策略；实际实现一定是分段的。本课把它显式写出来（这是本课为了把「一块一个」写清楚做的记法形式化，论文没有给这个分段式）：</p>
+    <div class="formula-box">
+      $$\dot{\mathbf{q}}=g_{k}(\mathbf{q}),\qquad \mathbf{q}\in\mathcal{A}_{k},\qquad k=1,\dots,K$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">aspect-wise policy 的记法（本课形式化）：关节空间被切成 $K$ 个 aspect $\mathcal{A}_{1},\dots,\mathcal{A}_{K}$，每个 aspect 里有一份自己的策略 $g_{k}$，$K$ 的具体数目由这台机器人的奇异面与限位决定。</p>
+    </div>
+    <p>这个分段式一旦写出来，几件事就变得显然了。<strong>第一</strong>，同一个任务在不同 aspect 里是<strong>不同技能</strong>，不同 aspect 之间的切换不是「同一个策略的延续」，而是「换一个策略」。<strong>第二</strong>，判断「当前该用哪一份」不需要学习，只需要知道当前 $\mathbf{q}$ 落在哪个 $\mathcal{A}_{k}$ 里——这是纯几何查询。<strong>第三</strong>，一旦当前构型因为扰动跑到了别的 aspect，原来那份 $g_{k}$ 就<strong>不再有定义域上的合法性</strong>，哪怕它在数值上还能算出速度来。第三条正是第 2 节认证回路存在的理由：数值能算 ≠ 定义域合法。</p>
+
+    <h3>1.3 增量学习：为什么按 novelty 挑样本</h3>
+    <p>一份策略不可能一次示教就够用。材料的说法是：<strong>增量学习，根据 novelty 选择信息量更高的转移轨迹更新策略</strong>。分享人把 novelty 的算法讲得比较具体：以目标位置为固定点，从不同的起始位置迁移到目标点；<strong>与原来示教轨迹差异越大，新颖性就越强</strong>，于是就会学到不同于原示教的轨迹策略。</p>
+    <p>把它翻成主动学习的语言：这是一个<strong>覆盖优先</strong>的采样准则。不是把所有示教一视同仁地平均掉，而是挑「当前策略最不熟」的那条转移轨迹去更新。为什么合理？因为策略是按 aspect 切的，而示教通常只覆盖了其中一两块；novelty 高的轨迹往往正落在策略覆盖薄弱、甚至完全没有策略的 aspect 里，它对参数的边际信息量最大。</p>
+    <div class="callout callout-note">
+      <h4>📝 材料到此为止的三件事</h4>
+      <p>关于 novelty，材料给了<strong>准则</strong>（差异越大越强）、给了<strong>采样方式</strong>（固定目标、变起点），但<strong>没有给度量</strong>：用什么距离、在哪个空间算这个差异、阈值多少、怎么避免采到不可行的样本。<strong>本课不补</strong>——这三样决定了增量学习在实践中的成败，也正是原文最该被追问的地方。练习 5 会专门就此设问。</p>
+    </div>
+    <p>这一节到此为止，可以带一句话走：<strong>工作空间那份 $g$ 是跨机器人不变的意图，关节空间那些 $g_{k}$ 是一台机器人一块一块算出来的执行</strong>。中间那道桥（$\mathbf{J}^{-1}$）只在 aspect 内部存在，所以桥必须一块一块搭。</p>
+  </div>
+
+  <div id="sec2" class="section-card">
+    <h2>2. 认证执行：A 预处理 / B 规划 / C 反应式控制（slide 11 流程图）</h2>
+    <p>有了 $K$ 份策略，就有一个新问题：<strong>谁来保证「现在用的是对的那一份」？</strong>学习算法管不了这件事——它只会从数据里拟合速度场，不会知道自己被问了定义域之外的点。论文的答案是把它交给一个<strong>不学习</strong>的回路：Fig. 6 左边那三列。</p>
+
+    <table>
+      <thead><tr><th>阶段</th><th>输入</th><th>做什么</th><th>什么时候跑</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>A</strong> Preprocessing</td>
+          <td>D-H 参数</td>
+          <td>(i) 对 $\det\mathbf{J}$ 做微分分析；(ii) 类别分类（第 1 讲第 7 节的六类）</td>
+          <td>离线，一次</td>
+        </tr>
+        <tr>
+          <td><strong>B</strong> Planning</td>
+          <td>初始关节构型</td>
+          <td>确定起点所属 aspect，取出该 aspect 对应的<strong>名义策略</strong>（aspect-specific nominal policy）</td>
+          <td>任务开始前，一次</td>
+        </tr>
+        <tr>
+          <td><strong>C</strong> Reactive Control</td>
+          <td>当前关节构型</td>
+          <td>(i) 连通性检查 → (ii) 违规检查 → 有违规？→ (iii) one-shot sampling → (iv) track-cycle → (v) 输出 track-cycle 速度；无违规 → (vi) 输出名义策略速度</td>
+          <td><strong>每个控制周期</strong></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h3>2.1 三段之间是单向的</h3>
+    <p>这张流水线最容易被忽略的性质是<strong>信息只往下流，不往上流</strong>：A 的产物（奇异面、aspect 划分、类别标签）被 B 用；B 的产物（这一块的名义策略）被 C 用；C 不回改 A 也不回改 B。</p>
+    <p>为什么这个单向性是「认证」能成立的结构前提？因为认证的含义是「我事先算清楚了一张地图，执行时只在地图上查位置」。如果在线阶段还能改 aspect 划分、还能换类别，那么「之前算的那张图」就不再是判据，认证退化成「边跑边改主意」——那种系统说不出任何一句「我保证过什么」。<strong>认证的可信度，来自被认证的对象在认证之后不许变。</strong></p>
+    <p>这和第 1 讲第 5 节那个决定是同一个道理：$q_{R}$ 一旦选定就全程固定，否则奇异面、aspect 划分、策略全部作废。两处用的是同一条纪律，只是作用在不同的量上。</p>
+
+    <h3>2.2 两个检查查的是两件不同的事</h3>
+    <p>流程图里 (i) 和 (ii) 挨着画，很像一件事拆成两步，其实是两个正交的判据。第 1 讲第 8.1 节已经埋过这个伏笔，这里正式兑现：</p>
+    <table>
+      <thead><tr><th>检查</th><th>问的问题</th><th>答案的形态</th><th>失败意味着</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Connectivity check</strong></td><td>起点与目标是否落在同一个可认证连通的 aspect 里？我现在还在那一块里吗？</td><td>是 / 否（拓扑判断）</td><td>这个任务在这台机器人上根本做不了 → 安全停止</td></tr>
+        <tr><td><strong>Violation check</strong></td><td>离奇异面还有多少距离？离关节限位还有多少余量？</td><td>余量数值（连续量）</td><td>还能做，但快贴墙了 → 触发 track-cycle</td></tr>
+      </tbody>
+    </table>
+    <p>只查拓扑会漏掉「还在这块里、但某个关节已经快顶死」；只查数值会漏掉「离限位还远、但奇异面就在前面」。所以两个都得查，而且查完之后的<strong>动作完全不同</strong>：拓扑失败只能停，数值告急可以绕。这个差别在第 6 节会用一个具体例子（4 个 aspect 只有 2 个能到）兑现。</p>
+
+    <h3>2.3 三支输出，其中一支在图上没画</h3>
+    <p>把流程图加上「不可行 → 安全停止」这条，C 阶段实际是三支输出（下式是本课按 Fig. 6 流程图与决策表整理的，论文没有给这个分段式）：</p>
+    <div class="formula-box">
+      $$\dot{\mathbf{q}}_{\text{cmd}}=\begin{cases} g_{\text{nom}}(\mathbf{q}), & \text{no violation}\\ g_{\text{tc}}(\mathbf{q}), & \text{violation, recoverable}\\ \mathbf{0}, & \text{not certifiable}\end{cases}$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">C 阶段的三支输出（本课按 Fig. 6 与「不可行 → 安全停止」整理）：走名义策略、走 track-cycle、停。第三支是离散动作，不是速度场。</p>
+    </div>
+    <p>注意一个材料本身的细节：<strong>Fig. 6 的流程图里并没有画「不可行」这一支</strong>。图上从「Violation encountered?」分出来的是 yes 走 one-shot sampling → track-cycle，no 走名义策略——两条路都输出速度。而「不可行 → 安全停止」是在右侧的在线决策逻辑表以及讲述里才出现的。这不是矛盾，是画图时的省略：流程图只画了「能走」的情况，把「不能走」压进了文字。读流程图的人如果只看图，会以为这台机器人永远有速度输出。</p>
+
+    <div class="callout callout-note">
+      <h4>📝 one-shot sampling 是什么？材料没说</h4>
+      <p>流程图上它是 (iii)，夹在「违规检查」与「track-cycle」之间，名字叫 one-shot sampling，耗时表里它的均值是 5.6 μs（全表最便宜的三项之一）。但<strong>材料没有交代它采什么、采几次、采到之后判什么</strong>。</p>
+      <p>本课只做最保守的读法：从位置看，它是「已经判定违规、但还没决定绕不绕得过去」之间的一次性采样环节，作用应当与「判断是否可绕」有关。具体机制<strong>如实留白</strong>，不替原文编。这也是读别人流程图时的通用纪律：<strong>位置能说明它大概在干什么，但说明不了它怎么干。</strong></p>
+    </div>
+
+    <p>最后，把 SRT 里主讲人对这一段的复述贴在这里，它是上面三列表格的口语版，也顺手证明了「停」是流程里显式的一支：「如果当前的路径可以行，就执行名义的策略。如果接近了约束边界，就会触发刚才说的轨迹环绕，沿着奇异边界继续运行，等到一个合适的位置，再去接着走名义轨迹。<strong>如果无法认证一个满足约束的路径的话，它就会停止</strong>——如果发现这个路径不可行，它就会停止，也不会强行去运行。」</p>
+  </div>
+  <div id="sec3" class="section-card">
+    <h2>3. 这笔账要算清：407 ms、702 μs 与 21,787 台机器人（slide 11 耗时表）</h2>
+    <p>「方法可行」和「方法能用」之间隔着一张耗时表。这一页给的就是那张表：Fig. 6 右侧，按 A / B / C / D 四个阶段逐项列出，单位微秒，列是 mean / std / 95th percentile / min / max。它的分量在于规模——除带星号的行以外，<strong>所有数据来自 21,787 个机器人</strong>；带星号的行来自一个 330 个机器人的较小子集。</p>
+
+    <table>
+      <thead><tr><th>阶段</th><th>项目</th><th>mean</th><th>std</th><th>95th</th><th>min</th><th>max</th></tr></thead>
+      <tbody>
+        <tr><td rowspan="2"><strong>A</strong> Preprocessing</td><td>det J 分析</td><td>407.3</td><td>466.3</td><td>935.7</td><td>12.0</td><td>7755.0</td></tr>
+        <tr><td>类别分类</td><td>253.3</td><td>744.4</td><td>1143.8</td><td>5.9</td><td>70637.4</td></tr>
+        <tr><td><strong>B</strong> Planning</td><td>Aspect specific behavior *</td><td>2.2</td><td>0.94</td><td>2.8</td><td>1.7</td><td>17.6</td></tr>
+        <tr><td rowspan="6"><strong>C</strong> Reactive Control</td><td>Connectivity checks</td><td>434.8</td><td>7125.0</td><td>562.4</td><td>57.6</td><td>679353.8</td></tr>
+        <tr><td>Violation check</td><td>80.7</td><td>38.1</td><td>100.0</td><td>19.8</td><td>3525.0</td></tr>
+        <tr><td>One-shot sampling</td><td>5.6</td><td>1.3</td><td>8.2</td><td>3.0</td><td>11.6</td></tr>
+        <tr><td>Track-cycle calculation</td><td>701.5</td><td>15320.2</td><td>966.7</td><td>1.0</td><td>1980828.8</td></tr>
+        <tr><td>Track-cycle velocity output</td><td>345.4</td><td>640.3</td><td>585.1</td><td>1.0</td><td>64676.5</td></tr>
+        <tr><td>Nominal policy velocity *</td><td>2.2</td><td>0.94</td><td>2.8</td><td>1.7</td><td>17.6</td></tr>
+        <tr><td rowspan="2"><strong>D</strong> Learning Statistics</td><td>Model Training Duration *</td><td>250.3</td><td>123.2</td><td>457.7</td><td>130.0</td><td>1131.9</td></tr>
+        <tr><td>Trajectory Error (DTW) *</td><td>1.7</td><td>15.9</td><td>0.0</td><td>0.0</td><td>210.7</td></tr>
+      </tbody>
+    </table>
+    <p style="font-size:0.9rem;color:var(--text-secondary)">单位：μs（微秒）。<strong>*</strong> 表示来自 330 个机器人的较小子集，其余来自 21,787 个机器人。数字按材料表原样搬运，未作四舍五入。</p>
+
+    <h3>3.1 第一问：单位对得上吗</h3>
+    <p>材料在 Fig. 6D 的图注里写的是两个数：<strong>det J 分析约 407 ms，track-cycle 计算约 702 μs</strong>。而表里「det J 分析」这一行的 mean 是 <strong>407.3 μs</strong>——数字一模一样，单位差三个数量级。</p>
+    <p>这不是笔误的细节问题，它决定了整段工程叙事的方向。按 ms 读：离线预处理一次要 <strong>约 0.4 秒</strong>，而在线每一拍的 track-cycle 只要 <strong>约 0.7 毫秒</strong>，两者差约 <strong>580 倍</strong>——「离线可以重、在线必须轻」，这正是这类方法的典型形态。按 μs 读：两者同一量级（407.3 对 701.5，比值 0.58），就谈不上「离线重在线轻」了。</p>
+    <p>本课按 <strong>ms</strong> 读，理由是它同时与另外三件事吻合：A 阶段被明确定义为离线一次；C 阶段被明确定义为每个控制周期都跑；D 阶段（训练）本来就更贵，量级上不该比「算个行列式」还便宜。但<strong>这个不一致要保留在案</strong>，它是读别人表格的第一课：<strong>先看单位，再看数字；同一个 407，ms 和 μs 是两个世界</strong>。</p>
+
+    <h3>3.2 第二问：均值能不能代表最坏情况</h3>
+    <p>看 std 那一列，会看到一个反常的现象：<strong>标准差比均值大一个数量级以上</strong>。</p>
+    <ul>
+      <li><strong>Track-cycle calculation</strong>：mean 701.5，std 15320.2 → std 是 mean 的 <strong>21.8 倍</strong>；95th 966.7（只有 mean 的 1.38 倍），max 1,980,828.8（是 mean 的 <strong>2824 倍</strong>，约 1.98 秒）。</li>
+      <li><strong>Connectivity checks</strong>：mean 434.8，std 7125.0 → <strong>16.4 倍</strong>；95th 562.4（1.29 倍），max 679,353.8（<strong>1562 倍</strong>，约 0.68 秒）。</li>
+    </ul>
+    <p>三个统计量放一起就能定性：<strong>p95 只比均值高三四成，而标准差是均值的二十倍</strong>——如果分布是对称的，这两个数不可能同时成立。唯一自洽的解释是<strong>极端右偏</strong>：95% 以上的调用都挤在均值附近甚至以下，而方差几乎全部由最上面那几个百分点的样本贡献，最极端的一个跑到两秒。</p>
+    <p>所以「平均 701 μs」这句话在控制周期的预算里<strong>没有意义</strong>。决定你能不能挂在 1 kHz 回路上的，从来不是均值，而是那个 1.98 秒的尾部多久出现一次——而材料<strong>没有给任何分位数比 95th 更靠后的数据</strong>。这就是这张表最诚实的读法：<strong>它证明了典型情况很便宜，没有证明最坏情况可控</strong>。第 7 节的局限二（碰撞流形未纳入）之所以重要，也正是因为一旦把碰撞加进认证，这种「偶发但很长」的尾部只会更胖。</p>
+
+    <h3>3.3 第三问：钱花在哪一步</h3>
+    <p>按均值把同一周期里要串行执行的几项加起来，可以得到两个「周期预算」（下表的合计是本课按表做的估算，<strong>不是论文给的合计数</strong>）：</p>
+    <table>
+      <thead><tr><th>周期类型</th><th>串行项</th><th>合计</th><th>折算频率</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>常规周期</strong>（无违规）</td>
+          <td>Connectivity 434.8 + Violation 80.7 + Nominal velocity 2.2</td>
+          <td>517.7 μs</td>
+          <td>约 1.93 kHz</td>
+        </tr>
+        <tr>
+          <td><strong>绕行周期</strong>（有违规）</td>
+          <td>Connectivity 434.8 + Violation 80.7 + One-shot 5.6 + Track-cycle calc 701.5 + Track-cycle velocity 345.4</td>
+          <td>1568.0 μs</td>
+          <td>约 638 Hz</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>两个结论。第一，<strong>真正的开销在「查」不在「算速度」</strong>：输出名义速度只要 2.2 μs，便宜到几乎免费；而连通性检查要 434.8 μs，是它的两百倍。这也解释了为什么这套方法的实时性是可行的——它不是「每拍都要重算大矩阵」，而是「每拍查一次地图」。第二，<strong>绕行周期是常规周期的 3.0 倍</strong>，而且这还只是均值；考虑到 track-cycle 那条两秒的尾巴，绕行是这套系统里唯一可能吃掉实时预算的环节。</p>
+
+    <div class="callout callout-note">
+      <h4>📝 两个「同数不同名」的行，与两个需要回原文核对的格</h4>
+      <p><strong>同数：</strong>「Aspect specific behavior *」（B 阶段）与「Nominal policy velocity *」（C 阶段）两行<strong>五个统计量完全相同</strong>（2.2 / 0.94 / 2.8 / 1.7 / 17.6）。最省事的解释是：planning 阶段「建立名义策略」与 reactive 阶段「输出名义速度」在实现上是同一次策略求值，只是被记在了两个阶段名下。<strong>本课按这个读法理解，但不排除原文另有说明。</strong></p>
+      <p><strong>待核：</strong>「Model Training Duration *」的均值 250.3 μs——250 微秒训练一个模型在物理上讲不通，这一格的口径（是单步更新？是查表？单位是否应为 ms？）材料没有交代。同理「Trajectory Error (DTW) *」的均值 1.7 而 95th 是 0.0，说明过半样本误差为 0，这两格<strong>都不能直接当结论用</strong>。本课不做超出材料的解释，只把疑问摆在这里。</p>
+    </div>
+
+    <h3>3.4 第四问：这个 21,787 是怎么用的</h3>
+    <p>这个数字值得单独说一句，因为它改变了这张表的性质。三台真机做实验（第 5 节），但耗时统计是在<strong>两万多个机器人</strong>上做的——这意味着这套流程的输入只是 D-H 参数与关节限位，可以被批量生成、批量跑，不需要真机、不需要示教、不需要人。这是「运动学智能」里「智能」二字最实在的一层：<strong>它能对着一个参数空间自我评估，而不是对着三个实物</strong>。</p>
+    <p>而带星号的行只在 330 个机器人的子集上做（330 / 21,787 ≈ 1.5%），原因也能猜到：学习相关的统计要真的跑训练，比算一个行列式贵得多。于是这张表里有一处结构性不对称：<strong>纯几何的量在两万多台上统计，带学习的量在 330 台上统计</strong>。引用这张表时把这两类混着说，是不严谨的。</p>
+  </div>
+
+  <div id="sec4" class="section-card">
+    <h2>4. 非冗余机器人迁移：同一份示教，四次落地（slide 12）</h2>
+    <p>第 1 讲第 4–5 节讲的是 7DoF 冗余机器人怎么拆成 4R + 3R、怎么用 $q_{R}$ 把冗余消掉。那是 <strong>冗余</strong> 的情形。这一页反过来：<strong>非冗余</strong>机器人怎么办？</p>
+    <p>先把这个词说准。非冗余 = 没有多余自由度，关节数正好等于任务维数。对一台 3R 位置链，末端位置是三维的，关节正好三个——所以 <strong>3R 位置链是「非冗余」的最小、最干净的例子</strong>：给定 aspect，$\mathbf{q}$ 唯一决定 $x$，不存在零空间，也就不存在「同一个末端用哪组关节角」的选择问题。选择问题只剩一个：<strong>用哪个逆解分支</strong>。</p>
+    <p>这解释了实验设计：论文「选取类别 I–IV 的四个代表性 3R 机器人」。类别 I–IV 覆盖了开放型奇异分支的四种形态（水平遍历、垂直遍历、方向切换、水平为主），而这四种形态恰恰是「贴边方向」问题最丰富的四种。类别 V、VI 是闭环型，材料没有解释为什么略过——<strong>本课如实留白，不替原文推测取舍理由</strong>。</p>
+
+    <h3>4.1 工作空间那一侧的坐标系：ρ 切片</h3>
+    <p>Fig. 1 的 A 面板是四台机器人共用的一张工作空间切片，图注给了一个量：</p>
+    <div class="formula-box">
+      $$\rho=\sqrt{r_{1}^{2}+r_{2}^{2}}$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">工作空间切片的半径（材料 Fig. 1 原式）：把两级连杆的长度合成成一个特征半径，用来给工作空间切一个片，切片上同时标出 Singularities 与 Joint limits。</p>
+    </div>
+    <p>这个切片的作用和第 1 讲第 6.1 节的 $q_{2}$–$q_{3}$ 切片是<strong>对偶</strong>的：那边把关节空间压成二维看奇异曲线，这边把工作空间压成一个半径看可达区域。两边都要能「不丢约束信息」才有意义——否则你在工作空间看到的边界，和关节空间里真实的墙不是一个东西。</p>
+    <p>为什么要特意在工作空间也画一遍？因为 <strong>Step i 要在这里对齐两样东西</strong>：示教轨迹（活在工作空间）和这台机器人的奇异边界（算在关节空间、投影回工作空间）。只有把它们放在同一张图上，「这条示教在这台机器人上会不会撞墙」这个问题才有视觉答案。这是整套方法里唯一一步「人眼可以直接检查」的地方，其余全靠算。</p>
+
+    <h3>4.2 五步流程</h3>
+    <table>
+      <thead><tr><th>步骤</th><th>做什么</th><th>它的输入从哪来</th></tr></thead>
+      <tbody>
+        <tr><td><strong>i</strong></td><td>建模工作空间示教与奇异边界</td><td>示教（工作空间）+ 本机器人的 D-H 与限位（第 2 节 A 阶段）</td></tr>
+        <tr><td><strong>ii</strong></td><td>学习各可行 aspect 的关节空间策略</td><td>第 1 节的 aspect-wise policy，一块一份</td></tr>
+        <tr><td><strong>iii–iv</strong></td><td>生成转移轨迹，并按 novelty 增量更新</td><td>第 1.3 节的 novelty 准则</td></tr>
+        <tr><td><strong>v</strong></td><td>得到满足各自约束的工作空间行为</td><td>回到工作空间的输出，四台可横向比较</td></tr>
+      </tbody>
+    </table>
+    <p>注意第 v 步的落点：<strong>输出回到工作空间</strong>。这一步是整个实验设计的关键——如果最后比的是关节轨迹，四台机器人根本没法比（维数、限位、分支全不同）；只有把结果投影回工作空间的<em>行为</em>，「同一份示教、四种结构、都做到了同一件事」这句话才可检验。</p>
+    <p>也正因如此，第 iii–iv 步的「转移轨迹」才有明确含义：它不是原机器人的关节轨迹，而是<strong>把工作空间的意图搬到本机器人关节空间之后得到的那条轨迹</strong>。它是迁移的中间产物，也是 novelty 的度量对象——与已有示教差异越大，说明这块区域策略越生。</p>
+
+    <div class="callout callout-key">
+      <h4>🔑 迁过去的不是关节角，是一套「让对方自己算」的流程</h4>
+      <p>分享人特意把这层意思说破：「不是把原机器人的关节角直接就复制给目标机器人，而是给它一些先验的结构知识，让机器人自己学习自己的空间构型、它的边界，然后再去学习、再去执行。」</p>
+      <p>这句话是整篇工作的定位：<strong>跨机器人可迁移的东西被压缩到了「工作空间的一段行为」这一样</strong>，其余全部由目标机器人自己算。这也解释了为什么这套方法不需要为每台新机器人准备示教数据——它需要的只是一份 D-H 表和一套关节限位。对「换一台机器人就得重教一遍」这个原始痛点，这是最省数据的回答方式。</p>
+    </div>
+
+    <h3>4.3 这一步的成功说明了什么，没说明什么</h3>
+    <p>分享人的总结是「非冗余机器人的迁移做得比较成功」。这句话要按字面读：<strong>仿真里、类别 I–IV 的四个代表性 3R 机器人上、成功</strong>。它说明的是「aspect 这套结构分析足以支撑迁移」，而不是「任意 3R 机器人都能行」——第 1 讲第 7.1 节的前提（非尖点）仍然挂着，第 7 节的局限一也仍然挂着。</p>
+    <p>它也没有说明「难的那部分被解决了」。3R 位置链是非冗余里最简单的一种：三维任务、三个关节、没有姿态、没有冗余。第 5 节的三台真机里，两台是 7DoF——那才是真正需要 $q_{R}$ 参数化的情形。仿真里先拿最干净的例子把流程跑通，再上真机加复杂度，这个顺序本身就是方法可信度的一部分。</p>
+  </div>
+
+  <div id="sec5" class="section-card">
+    <h2>5. 真实多机器人实验：一条小型装配线（slide 13）</h2>
+    <p>仿真跑通之后，论文搭了一条<strong>小型装配线</strong>：传送带、工作台、桌面、篮筐，四个工位，四个任务串成一条物流链。人穿动捕手套把四个任务各演示一遍，然后把同一份示教分别交给三台机械臂，让它们各自学、各自执行。</p>
+
+    <h3>5.1 任务与平台</h3>
+    <table>
+      <thead><tr><th>任务</th><th>动作</th><th>起止</th></tr></thead>
+      <tbody>
+        <tr><td><strong>推</strong></td><td>把木块推过去</td><td>传送带 → 工作台</td></tr>
+        <tr><td><strong>拾取放置</strong></td><td>抓起、放下</td><td>工作台 → 桌面</td></tr>
+        <tr><td><strong>抬起</strong></td><td>把木块举到投掷起始姿态</td><td>桌面 → 投掷预备位</td></tr>
+        <tr><td><strong>投掷</strong></td><td>把木块抛进篮筐</td><td>投掷预备位 → 篮筐</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>平台</th><th>自由度</th><th>在本方法里走哪条管线</th></tr></thead>
+      <tbody>
+        <tr><td>Neura Maira M</td><td>7DoF</td><td>冗余：需要冗余角参数化（第 1 讲第 4–5 节）</td></tr>
+        <tr><td>KUKA iiwa 7</td><td>7DoF</td><td>冗余：同上；第 1 讲点名的腕部分离典型例子就是这一族</td></tr>
+        <tr><td>Duatic DynaArm</td><td>6DoF</td><td>非冗余：走第 4 节那条 3R/6R 直接分析的路线</td></tr>
+      </tbody>
+    </table>
+    <p>第三列的归属是本课按自由度做的推断，材料没有逐台说明。这里要留一个问号：第 1 讲第 4 节明确写过「腕部分离方法依赖于腕部分离的结构条件，不是对任何 7 自由度机械臂都通用」。三台平台里两台是 7DoF，<strong>材料没有说这两台是否都满足腕部分离条件</strong>。如果其中一台不满足，它要么走了另一条拆解路径，要么这个实验里对它做了额外处理——原文没有交代，本课不补。</p>
+
+    <h3>5.2 三组交换实验：为什么要换角色</h3>
+    <p>分享人对实验流程的描述比 PPT 上的四行任务表细：三台机器人分别执行三种不同任务，<strong>中间还把机器人的工作类别做了切换</strong>——比如某台先去干「传送带 → 工作台」的推，第二次改去干「工作台 → 桌面」的放置，某台被安排去「拿起来放进篮筐」；三台臂两两交换角色，一共做了<strong>三组</strong>，最后一组能把整条任务完整复现。</p>
+    <p>这个设计比「一台机器人做一个任务」强得多，原因是它检验的东西不一样：</p>
+    <ul>
+      <li><strong>单任务单机</strong>只能检验「这份示教能不能落到这台机器人上」；</li>
+      <li><strong>多任务 × 多机 × 角色互换</strong>检验的是「同一份示教集合 × 三套运动学结构」这个组合矩阵——每换一个格子，aspect 划分、$q_{R}$ 选择、名义策略全都要重来一遍，而示教数据没有重录。这才是「一次示教，多机执行」的字面检验。</li>
+    </ul>
+    <p>材料<strong>没有给成功率、重复次数、失败案例</strong>。分享人的说法是「能够完整地把这个任务给复现出来」。本课按这个口径写，不添加任何量化指标。</p>
+
+    <h3>5.3 投掷：这一条任务把方法的边界暴露得最清楚</h3>
+    <p>四个任务里，前三个都是「到位就行」，第四个不是。现场问答里有人连续追问投掷，主讲人的回答给了两个关键事实：</p>
+    <p><strong>其一，投掷是「隔着一段距离扔进篮筐」，不是「手放在上面松手让它掉下去」；数据里手的轨迹是斜着抛出去的。</strong></p>
+    <p><strong>其二，动捕手套测不到力</strong>——被问到「没学到力的东西、只参考姿势行不行」时，主讲人的回答是「应该不能，这个我没太注意」。</p>
+    <p>这两条放在一起看，就得到了这套方法的真实形状：策略学到的是<strong>手的运动</strong>，不是<strong>物体出手时的速度</strong>。投掷之所以能成，是因为人手在演示时的斜抛轨迹本身就把「什么时候松、往哪个方向送」编码进了运动学里；而力从未进入数据，所以任何需要<strong>显式控制接触力</strong>的任务（压、拧、插、拧螺丝、擦桌子）都不在它的射程内。</p>
+    <p>这不是缺陷披露，而是方法定位：<strong>它把「技能」定义在运动学层面，于是所有动力学层面的东西都被留在了门外</strong>。第 7 节的局限四正是这一条的正式版本。</p>
+  </div>
+  <div id="sec6" class="section-card">
+    <h2>6. 有逆解，不代表有安全的连续执行路径（slide 15）</h2>
+    <p>前面几节都在讲「怎么算」，这一页讲「为什么必须算」。它给了一个极小的例子，小到可以手数，却把整套认证的必要性说完了。</p>
+
+    <h3>6.1 一个能数清的例子</h3>
+    <p>材料给的设定是：一台 3R 机器人，<strong>起点有 4 个逆运动学解（IKS），目标有 2 个逆运动学解</strong>。然后按 aspect 逐个检测执行路径。</p>
+    <table>
+      <thead><tr><th>起点解 / 所属 aspect</th><th>能否到达目标</th><th>原因</th></tr></thead>
+      <tbody>
+        <tr><td>Aspect 1</td><td><strong>能</strong></td><td>在可行区域内、不出边界，可以正常执行</td></tr>
+        <tr><td>Aspect 2</td><td><strong>能</strong></td><td>同上</td></tr>
+        <tr><td>Aspect 3</td><td><strong>不能</strong></td><td>路径<strong>跨越了奇异边界</strong>，中途遭遇奇异构型</td></tr>
+        <tr><td>Aspect 4</td><td><strong>不能</strong></td><td><strong>违反第三关节 $q_{3}$ 的限位</strong></td></tr>
+      </tbody>
+    </table>
+    <p style="font-size:0.9rem;color:var(--text-secondary)">四个起点解与四个 aspect 的编号在材料里是对应着给的（4 个解、4 个 aspect），本课按这个对应读。目标一侧的 2 个解具体落在哪个 aspect，材料没有逐一说，这里不补。</p>
+
+    <h3>6.2 这个例子在反驳什么</h3>
+    <p>它在反驳一种非常自然的工程直觉：<strong>「起点解出来了、目标解出来了，中间插值一下不就行了？」</strong> 不行，而且不是精度不够的问题，是<strong>「有解」和「有路」是两个不同层次的命题</strong>。</p>
+    <p><strong>「有逆解」是逐点的、局部的性质</strong>：给定一个位姿 $x$，问「存不存在 $\mathbf{q}$ 使正运动学等于 $x$」。这个问题可以对路径上的每一个点分别问，每个点都可能有答案。</p>
+    <p><strong>「有路径」是一整段曲线的、全局的性质</strong>：问「存不存在一条连续曲线 $\mathbf{q}(s)$，$s\in[0,1]$，使它的像覆盖整段末端路径，且全程不穿奇异面、不越限位」。这要求的不只是「每点有解」，而是<strong>「这些解能连成一条不撞墙的曲线」</strong>。</p>
+    <p>局部处处成立推不出全局成立——这是数学里最经典的区分之一（处处有定义 ≠ 连续；逐点可解 ≠ 存在连续解分支）。而在关节空间里，这个区分被物理化了：那些「墙」是<strong>真实存在的奇异面与限位边界</strong>，不是抽象的拓扑障碍。跨过去要付无穷大的关节速度，这不是仿真里调参能绕开的。</p>
+
+    <div class="callout callout-key">
+      <h4>🔑 两条失败路径，性质不同，结局相同</h4>
+      <p><strong>Aspect 3 是拓扑失败</strong>：它不越限、不失解，只是<strong>必须穿过墙</strong>才能到对面。这类失败只能靠「换一个 aspect 重新开始」解决，不能靠「更小心地走」解决。</p>
+      <p><strong>Aspect 4 是边界失败</strong>：它不穿奇异面，但某个关节（第三关节 $q_{3}$）顶到了限位。<strong>解是存在的，物理上不能去</strong>——这个区别第 1 讲第 5 节的练习 2(d) 已经训练过一次，这里是它的第二个例子。</p>
+      <p>两种失败的结局在材料里是同一个：<strong>排除</strong>。遇到不行的起点或受扰后的状态，系统执行<strong>安全停止</strong>。这告诉我们一件重要的事：<strong>track-cycle 不是万能兜底</strong>。它处理的是「贴着边界还能走」的情形（接近边界、余量告急）；而 aspect 3 要的是<strong>穿越</strong>，aspect 4 已经<strong>越界</strong>——这两种都不在 track-cycle 的能力范围内，只能停。</p>
+    </div>
+
+    <h3>6.3 为什么「停下来」是正确的认证结果</h3>
+    <p>材料在这页上有一句加粗的话：<strong>安全停止是正确的认证结果，不代表控制失败</strong>。这句话值得拆成三层来理解，因为它最容易被读成一句公关辞令。</p>
+    <p><strong>第一层，认证回答的是一个存在性问题。</strong>回路被问的是「存不存在一条满足约束的连续路径」。当答案是「否」，输出「不动」就是对这个问题的<strong>正确答案</strong>。说「停是失败」，等于要求系统在答案是否的时候给出「是」的行为——那是撒谎，不是鲁棒。</p>
+    <p><strong>第二层，停是可验证的，赌不是。</strong>停下来之后，你能证明的状态是「机器人完好、没有穿奇异面、没有越限」。强行执行之后，你能证明的状态什么也没有——你可能恰好穿过去了，但你没有任何依据说它<em>会</em>过去。在安全关键系统里，「无法证明安全」和「不安全」按同一条处理，这是标准立场。</p>
+    <p><strong>第三层，停的代价是可估的，不停不是。</strong>停的代价是任务未完成——一个已知的、有界的损失。不停的代价是关节速度在奇异面附近发散——一个未知的、可能损坏硬件的损失。两者不是对称的选项。</p>
+    <p>分享人在讲述里把这条原则说了两遍，语气很平：「如果它自己找不到相应的满足条件的运动，它会停止去运行，它不会强制地去进行一个移动」「这是一个安全停止」。注意第二句的措辞——他把「安全停止」当成一个被<strong>设计出来</strong>的功能在介绍，而不是当成一个异常处理。</p>
+  </div>
+
+  <div id="sec7" class="section-card">
+    <h2>7. 四条贡献与四条局限：把结果的外推边界画出来（slide 16）</h2>
+    <p>最后一页是总结。四条贡献、四条局限，字数不多，但这是全篇最该逐字读的一页——因为<strong>贡献决定这篇工作能做什么，局限决定它不能做什么</strong>，而后者往往被引用者忽略。</p>
+
+    <h3>7.1 四条贡献，各落在前文哪一格</h3>
+    <table>
+      <thead><tr><th>#</th><th>贡献</th><th>它在前文的哪一格</th></tr></thead>
+      <tbody>
+        <tr><td><strong>1</strong></td><td>对非尖点 3R 机器人的奇异约束进行<strong>六类拓扑—微分分类</strong></td><td>第 1 讲第 7 节：六类划分，以及「分类决定贴边方向」</td></tr>
+        <tr><td><strong>2</strong></td><td>将<strong>类别相关</strong>的 track-cycle 边界策略嵌入控制</td><td>第 1 讲第 8 节的五步定义 + 本讲第 2 节 C 阶段</td></tr>
+        <tr><td><strong>3</strong></td><td>通过 $q_{R}$ <strong>参数化</strong>腕部分离 7DoF 机器人的冗余位置链</td><td>第 1 讲第 4–5 节：4R + 3R 拆解、五个候选值、选定后固定</td></tr>
+        <tr><td><strong>4</strong></td><td>将<strong>连通性检查、约束监测与策略执行</strong>组成认证闭环</td><td>本讲第 2 节的三支输出 + 第 3 节的耗时 + 第 6 节的反例</td></tr>
+      </tbody>
+    </table>
+    <p>把四条的动词挑出来看：<strong>分类</strong>（1）、<strong>嵌入</strong>（2）、<strong>参数化</strong>（3）、<strong>组成闭环</strong>（4）。没有一条是「提出一个新网络」或「提升某个指标」。这篇工作的贡献全部在<strong>结构层</strong>——它做的事是给一个老问题（跨机器人迁移）换一套可计算、可认证的组织方式，而不是造一个更强的拟合器。</p>
+    <p>这也解释了为什么它能用「一次示教」这种极少的数据量：<strong>它把「需要数据的地方」压到了最小，把「可以算的地方」扩到了最大</strong>。第 8 节那段关于学术界定位的对话，说的正是这件事。</p>
+
+    <h3>7.2 四条局限，各自排除了什么</h3>
+    <table>
+      <thead><tr><th>#</th><th>局限</th><th>被排除在模型之外的那一样东西</th><th>后果</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>1</strong></td>
+          <td>理论聚焦<strong>非尖点</strong>结构；尖点机器人在同一 aspect 内存在逆解分支变化的额外歧义</td>
+          <td><strong>结构空间</strong>的一类（尖点机器人）</td>
+          <td>对尖点机器人，aspect 划分需要更细，否则「同一块里策略唯一」这个前提不成立</td>
+        </tr>
+        <tr>
+          <td><strong>2</strong></td>
+          <td><strong>碰撞流形</strong>尚未完整纳入 track-cycle 认证</td>
+          <td><strong>环境</strong>（工件、箱子、障碍）</td>
+          <td>这里的「安全」只是<strong>运动学安全</strong>：不穿奇异面、不越限位，但不保证不撞东西</td>
+        </tr>
+        <tr>
+          <td><strong>3</strong></td>
+          <td>$q_{R}$ <strong>离散并固定</strong>，牺牲了部分连续冗余调节能力</td>
+          <td><strong>自由度空间</strong>里的连续那一维</td>
+          <td>放弃在线零空间调节；换来了可分析性（第 1 讲第 5 节算过这笔账）</td>
+        </tr>
+        <tr>
+          <td><strong>4</strong></td>
+          <td>更复杂的<strong>接触、力控与动态环境</strong>任务仍需扩展验证</td>
+          <td><strong>动力学</strong>（力、摩擦、冲量）</td>
+          <td>投掷能成是靠轨迹形状，不是靠力的模型（第 5.3 节）</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="callout callout-intuition">
+      <h4>💡 四条局限合起来，正好是一张「适用范围」的四个面</h4>
+      <p>把它们排一下：<strong>结构</strong>（只做非尖点）、<strong>环境</strong>（不含碰撞）、<strong>冗余</strong>（不连续调）、<strong>动力学</strong>（不含力）。这不是四个互不相干的补丁清单，而是<strong>同一件事的四个侧面</strong>：这套方法把机器人抽象成「一个在关节空间里被奇异面和限位围起来的点」，凡是这个抽象装不下的东西，全部落在四条局限里。</p>
+      <p>所以正确的外推方式是：<strong>只要你的问题能被这个抽象装下——纯运动学、非尖点、环境静态且不在认证范围、任务只要位置/姿态到位——这套方法是可靠的</strong>；一旦有哪一样装不下，先去看对应的那条局限，而不是指望它「大概也能用」。</p>
+    </div>
+
+    <h3>7.3 局限一值得单独多说一句：尖点为什么麻烦</h3>
+    <p>第 1 讲第 7.1 节给过非尖点的定义：从一个关节姿态切到另一个<strong>必须</strong>经过奇异位形，无法完全避开奇异性完成切换。反过来说，<strong>尖点机器人允许「绕过」奇点换解</strong>。</p>
+    <p>这个「允许」在数学上是好事（多了一条路），在本方法里却是麻烦：它意味着<strong>同一个 aspect 内部会出现逆解分支的变化</strong>。而 aspect 之所以能当「连续执行的基本单元」，靠的正是「块内分支固定、不需要换解」这一条（第 1 讲第 6.2 节）。一旦块内能换解，「一块一份策略」就不再成立——同一块里可能要两份。</p>
+    <p>分享人对后果的判断是「可能需要划分得更细」。这是这套框架对尖点机器人的诚实态度：<strong>不是不能做，是现有划分粒度不够</strong>。但「更细」到什么程度、细分之后连通性怎么保证，材料没有展开，属于后续工作。</p>
+  </div>
+
+  <div id="sec8" class="section-card">
+    <h2>8. 现场问答：三个「没有」，与一个关于学术界的问题</h2>
+    <p>这场分享的问答部分比正文更有信息量，因为提问的人一直在往<strong>方法的边界</strong>上戳。把四个问题排在一起看，会发现它们问的其实是同一件事：<strong>你的数据里到底有什么、没有什么。</strong></p>
+
+    <h3>8.1 三个「没有」</h3>
+    <table>
+      <thead><tr><th>提问</th><th>回答（现场）</th><th>它暴露的「没有」</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>「这个人类示教他是怎么做的？」</td>
+          <td>人穿一个<strong>动捕手套</strong>，自己捕捉自己的动作；数据<strong>主要是工作空间上的数据</strong>，把这个工作空间信息发给机械臂学习，机械臂再自己把工作空间的数据转移到相应的关节空间。</td>
+          <td><strong>没有关节数据</strong>——所以迁移必须靠目标机器人自己做 IK 映射，这一步不可能省</td>
+        </tr>
+        <tr>
+          <td>「这三台机械臂的边界、空间是先自己调好的吗？」</td>
+          <td>文章<strong>只是把每个关节的长度和对应的关节限位给它</strong>，边界是<strong>模型自己算</strong>的。</td>
+          <td><strong>没有环境模型</strong>——输入只有 D-H 与限位，碰撞流形从头到尾不在里面</td>
+        </tr>
+        <tr>
+          <td>「投掷应该比较难吧？动捕手套你没办法测到力？」</td>
+          <td>投掷是<strong>把木块投放到篮筐里</strong>，数据里是<strong>斜着抛出去</strong>的；动捕手套测不到力，「这个层面没太注意」。</td>
+          <td><strong>没有力</strong>——所有接触力相关的东西都不在数据里</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>三个「没有」正好对上第 7 节三条局限：没有关节数据 → 必须靠结构分析补（贡献 3 与 4）；没有环境模型 → 局限 2；没有力 → 局限 4。而这也反过来解释了「为什么输入只要 D-H 参数就够了」这件事有多重要——<strong>它是这套方法能在 21,787 个机器人上批量评估的原因，也是它无法处理接触任务的原因</strong>。同一个设计决定，既是它的效率来源，也是它的能力上限。</p>
+
+    <div class="callout callout-note">
+      <h4>📝 投掷这一问，其实是整场最锋利的提问</h4>
+      <p>提问的人连着追了两轮：先问「投掷是不是很难」，再问「你没办法测到力，只学姿势行不行」。这两问合起来是在问一个很硬的问题：<strong>一个只学运动学的方法，凭什么做出一个动力学决定成败的任务？</strong></p>
+      <p>分享人的回答是诚实的：数据里手是斜着抛出去的，力的层面「没太注意」。这句话的潜台词是——<strong>投掷能成，靠的是演示轨迹里隐含的出手条件，而不是任何显式的动力学建模</strong>。所以这个任务成功，不能外推成「这套方法能做投掷类任务」，只能理解为「在木块、篮筐、固定距离这套具体设定下，运动学近似够用了」。第 7 节局限四那句「仍需扩展验证」，说的就是这个意思。</p>
+    </div>
+
+    <h3>8.2 老师的问题：学术界做这类工作，最好的切入点是什么</h3>
+    <p>分享结束后，老师问了一个超出论文本身的问题，这段对话值得完整保留——它是一份关于<strong>研究定位</strong>的一手材料。</p>
+    <p><strong>老师的观察</strong>（大意）：这一类工作在<strong>大公司</strong>做会更好，他们抢在先；不管算力、设施还是人员配置，动辄几十人的研究队伍，资源某种意义上是无限的——「无限的资源、无限的子弹、无限的空间」。我们能够想到的一些点，他们估计也都能想到，而且进展会更快。</p>
+    <p><strong>学生的回答</strong>（大意）：从资源角度，大公司确实更多；但学术界有时候还是可以做一点——比如<strong>把流行的一些东西复合到上面来</strong>。工业界更倾向<strong>直接用数据解决特定的问题</strong>；学术界可以想<strong>有没有比较聪明的结构</strong>，不一定追求大规模的验证，而是追求<strong>更接近本质</strong>的那一点验证。两个出发点稍有区别，但万一学术界证明它合适了，最后大规模推广的还是工业界。</p>
+    <p><strong>老师的补充</strong>：工业界更依赖数据，学术界希望<strong>用少量的数据解决泛化</strong>的问题；但<b>一旦突破，工业界很快就能追赶起来，并且做得比你还好</b>。</p>
+
+    <p>这段对话放在这篇论文后面特别合适，因为这篇工作本身就是一个「少量数据 + 聪明结构」的标本：</p>
+    <ul>
+      <li><strong>数据量</strong>：一次示教，四个任务，人穿手套演示一遍。</li>
+      <li><strong>结构</strong>：D-H 参数 → 奇异面 → aspect → 六类划分 → track-cycle。全部是解析计算，没有一步依赖大数据。</li>
+      <li><strong>验证方式</strong>：不是刷一个 benchmark 的成功率，而是<strong>在 21,787 个机器人上验证这套分析的规模可行性</strong>，再用三台真机验证端到端可行性。这正是「更接近本质的验证」的样子——它证明的不是「我的方法比别人高 2 个点」，而是「这件事在结构上是可以被算清楚的」。</li>
+    </ul>
+    <p>老师最后那句「一旦突破，工业界很快追赶并且做得更好」，也不是泼冷水，而是这套研究分工的必然结果：<strong>学术界的产出是「可被复制的结构性想法」，工业界的产出是「把这个想法在真实数据上做到极致」</strong>。两者不是同一场比赛。</p>
+    <p style="font-size:0.9rem;color:var(--text-secondary)">会议结束时约定了下次时间：下周六早上（本次是周日）。这条与课程内容无关，记在这里只是给这场分享留一个时间戳。</p>
+
+    <h3>8.3 两讲收口</h3>
+    <p>把两讲合起来看，这篇工作做的事情可以用一句话概括：<strong>它把「换一台机器人」这件事，从一个「重新学习」的问题，换成了一个「重新计算」的问题</strong>。</p>
+    <p>为了做这个替换，它付了三笔代价，也都记在账上：把连续的冗余压成离散的 $q_{R}$（第 1 讲第 5 节）、把尖点结构排除在外（第 7 节局限一）、把碰撞与力留在门外（局限二、四）。换回来的是：一次示教、一份 D-H 表、一台新机器人；以及一条<strong>在走不动时敢说「走不动」</strong>的认证回路。</p>
+    <p>下一课换一个完全不同的题目：组内钱李翔分享的<strong>云端 MPC 的隐私保护</strong>——从「机器人怎么动」跳到「控制器外包出去之后，怎么不让云看到你的状态」。两件事的共同点只有一个：都是在问「哪些信息可以离开本地、哪些必须留在本地」。</p>
+  </div>
+
+  <div id="quiz" class="section-card exercise-box">
+    <h2>📝 练习与自测</h2>
+
+    <div class="exercise">
+      <h4>练习1（数值）：把那张耗时表算一遍</h4>
+      <p>用第 3 节的表算下面四问，保留三位有效数字。<strong>(a)</strong> Fig. 6D 说 det J 分析约 407 ms、track-cycle 计算约 702 μs，两者相差多少倍？如果按表里的 407.3 μs 读，这个倍数变成多少？这两种读法对「离线重、在线轻」这个论断意味着什么？<strong>(b)</strong> 对 Track-cycle calculation 这一行，算出 std/mean、95th/mean、max/mean 三个比值，并据此判断这个分布的形态。<strong>(c)</strong> 按第 3.3 节的串行项，算出「常规周期」与「绕行周期」的合计耗时与折算频率，两者相差几倍？<strong>(d)</strong> 带星号的行来自 330 个机器人，其余来自 21,787 个——子集占全体的百分之几？这个比例说明引用这张表时要注意什么？</p>
+      <details class="exercise-answer">
+        <summary>点击查看答案</summary>
+        <p><strong>(a)</strong> 按 ms 读：$407000/702=580$ 倍。按 μs 读：$407.3/701.5=0.581$ 倍（也就是 track-cycle 反而<strong>更慢</strong>）。前者支持「离线一次 0.4 秒可以接受、在线 0.7 毫秒才算便宜」这个工程叙事；后者则说明两者同一量级，根本谈不上「离线重在线轻」。本课按 ms 读，并把不一致保留在案（第 3.1 节）。</p>
+        <p><strong>(b)</strong> std/mean $=15320.2/701.5=21.8$；95th/mean $=966.7/701.5=1.38$；max/mean $=1980828.8/701.5=2824$。这三个数的组合只能在<strong>极端右偏</strong>下自洽：p95 只比均值高 38%，说明 95% 的样本都挤在均值附近或以下；而标准差是均值的 21.8 倍，说明方差几乎全部由最高的那几个百分点贡献。结论：<strong>均值不能用于最坏情况预算</strong>。</p>
+        <p><strong>(c)</strong> 常规：$434.8+80.7+2.2=517.7$ μs → $10^{6}/517.7\approx1.93$ kHz。绕行：$434.8+80.7+5.6+701.5+345.4=1568.0$ μs → $10^{6}/1568.0\approx638$ Hz。比值 $1568.0/517.7=3.03$ 倍。（这是本课按均值相加的估算，论文没有给合计数；且 track-cycle 有两秒级的尾部，p95 与 max 下的绕行周期会远差于这里。）</p>
+        <p><strong>(d)</strong> $330/21787\approx1.51\%$。说明带星号那几行（学习相关的统计）是在约 1.5% 的子集上做的，<strong>不能与两万多台的行混着引用</strong>；也说明这张表里「纯几何量」和「带学习的量」在统计口径上是不对称的。</p>
+      </details>
+    </div>
+
+    <div class="exercise">
+      <h4>练习2（概念）：为什么可以用速度场代替轨迹</h4>
+      <p><strong>(a)</strong> 把示教表示成 $\dot{x}=g(x)$ 而不是一条 $x(t)$，多拿到了什么、交出了什么？<strong>(b)</strong> 「全局渐近稳定」这个性质，为什么使得「从任意可行初值出发都能到目标」这句话成立？它对「策略学得对不对」提供了什么现成的检验？<strong>(c)</strong> 为什么关节空间不能只写一份 $g(q)$，必须按 aspect 分块写 $g_{k}(q)$？请从 $\mathbf{J}(\mathbf{q})$ 的性质回答，不要只答「因为论文这么写」。<strong>(d)</strong> 如果强行用一个全局的 $g(q)$ 去做，最坏会在哪里出事？</p>
+      <details class="exercise-answer">
+        <summary>点击查看答案</summary>
+        <p><strong>(a)</strong> 拿到的是<strong>收敛性与扰动吸收</strong>：$g$ 只依赖当前位置，所以「手抖了、演示被按停过、速度不均匀」这些时序扰动都不改变收敛结果；从任意可行初值出发都会被速度场拉回目标。交出的是<strong>时间信息</strong>：$\dot{x}=g(x)$ 里没有 $t$，演示时的快慢、节奏、加速度全部丢失。对「到位就行」的任务这笔交易划算，对投掷这种「松手时刻决定成败」的任务就露出软肋（第 5.3 节）。</p>
+        <p><strong>(b)</strong> 因为全局渐近稳定的定义就是「定义域内任意初值都收敛到唯一平衡点」，而平衡点被设成示教目标 $x^{*}$。于是「学对了没有」有一个不需要额外指标的检验：<strong>从任意可行初值出发，看轨迹收不收敛到示教终点</strong>。同时「哪些初值能用」也由收敛域 $\mathcal{D}$ 明确给出——这正是 aspect 划分在做的事：一块一个定义域。</p>
+        <p><strong>(c)</strong> 因为把工作空间速度场搬到关节空间，形式上要左乘 $\mathbf{J}^{-1}$，而 $\mathbf{J}$ 只在<strong>非奇异</strong>处可逆。aspect 的定义恰好就是「无奇异、不越限的连通区域」，所以 $\mathbf{J}^{-1}$ 只在 aspect 内部存在——<strong>搬运只能一块一块做，不能一次搬完</strong>。这不是工程权宜，是 $\mathbf{J}$ 的秩在关节空间里分片变化逼出来的结构。</p>
+        <p><strong>(d)</strong> 最坏出事的地点在<strong>奇异面上</strong>：$\mathbf{J}$ 降秩，$\mathbf{J}^{-1}$ 不存在，逆映射要么无解、要么需要无穷大的关节速度。其次是<strong>关节限位边界</strong>：解存在但物理上不可达。第三种更隐蔽：<strong>同一块内数值上能算出速度，但那一点已经跑到另一块、不属于这份策略的定义域</strong>——数值能算 ≠ 定义域合法，这正是认证回路存在的理由（第 2.2 节）。</p>
+      </details>
+    </div>
+
+    <div class="exercise">
+      <h4>练习3（推理）：4 个 IKS、2 个 IKS，和 4 个 aspect</h4>
+      <p><strong>(a)</strong> 起点 4 个解、目标 2 个解，如果只考虑「起点解 × 目标解」的配对，最多有几种组合？<strong>(b)</strong> 按 aspect 逐个检测，4 个 aspect 里只有 2 个能安全到达，可行比例是多少？<strong>(c)</strong> 如果工程师只用「起点有没有解、目标有没有解」来判断任务可行性，他会得出什么结论？这个结论错在哪？<strong>(d)</strong> Aspect 3 与 aspect 4 的失败性质有什么不同？为什么不能靠「走得更小心一点」解决？<strong>(e)</strong> 这两种失败能不能用 track-cycle 救？请说明 track-cycle 的能力边界在哪。</p>
+      <details class="exercise-answer">
+        <summary>点击查看答案</summary>
+        <p><strong>(a)</strong> $4\times2=8$ 种配对。注意这只是<strong>组合数的算术</strong>——材料并没有给出逐对的可行性结果，只给了按 aspect 分组的四种情况。</p>
+        <p><strong>(b)</strong> $2/4=50\%$。一半的起点构型是「有解但到不了」的。</p>
+        <p><strong>(c)</strong> 他会得出「任务可做」的结论，因为起点 4 个解、目标 2 个解全都存在，<strong>没有一次 IK 失败</strong>。错在把<strong>逐点的存在性</strong>当成了<strong>整段曲线的存在性</strong>：每点有解推不出「这些解能连成一条不穿墙的曲线」。这个误判的代价很具体——aspect 3 会在执行途中撞上奇异构型，aspect 4 会顶到 $q_{3}$ 限位，两者都不是仿真里调参能绕开的。</p>
+        <p><strong>(d)</strong> Aspect 3 是<strong>拓扑失败</strong>：它要<strong>穿越</strong>奇异面才能到对面，「更小心」不改变必须穿墙这件事。Aspect 4 是<strong>边界失败</strong>：解存在，但第三关节顶到了限位，这是物理约束，「更小心」不能把限位放宽。两种失败都不在「操作技巧」的射程内，只能换起点 aspect 或换任务。</p>
+        <p><strong>(e)</strong> 不能。track-cycle 的能力边界写在第 1 讲第 8 节和第 2 节的三支输出里：它处理的是「<strong>接近</strong>边界、余量告急但仍未越界」的情形——沿边界对齐方向贴着走，最后回到<strong>同一个 aspect</strong>。而 aspect 3 要的是<strong>跨到另一块</strong>（track-cycle 明确要求第 4 步「保持在同一可行 aspect 内」），aspect 4 已经<strong>越界</strong>。两者的正解都是材料里那一句：<strong>排除 → 安全停止</strong>。</p>
+      </details>
+    </div>
+
+    <div class="exercise">
+      <h4>练习4（综合）：四条局限对应四种「被排除的东西」</h4>
+      <p><strong>(a)</strong> 把四条局限（非尖点、碰撞流形、$q_{R}$ 固定、接触力控）分别对应到「结构 / 环境 / 冗余 / 动力学」四个面。<strong>(b)</strong> 如果要把<strong>碰撞</strong>纳入认证，第 2 节的 A、B、C 三段分别要改什么？（提示：A 阶段的输入、C 阶段的两个检查各需不需要动。）<strong>(c)</strong> 为什么说「$q_{R}$ 固定」这条局限和「可分析性」是同一枚硬币的两面？<strong>(d)</strong> 四条局限里，哪一条是<strong>理论上限</strong>（不改方法框架就过不去），哪一条只是<strong>工程缺口</strong>（补上模块就行）？</p>
+      <details class="exercise-answer">
+        <summary>点击查看答案</summary>
+        <p><strong>(a)</strong> 非尖点 → <strong>结构</strong>（机器人自身奇异分支的拓扑类别）；碰撞流形 → <strong>环境</strong>（工件、箱子、障碍的几何）；$q_{R}$ 固定 → <strong>冗余</strong>（连续的那一维自由度）；接触力控 → <strong>动力学</strong>（力、摩擦、冲量）。</p>
+        <p><strong>(b)</strong> A 阶段的输入要加<strong>环境几何</strong>（不再只有 D-H 与限位），并且要把「碰撞流形」也算进关节空间的墙里；C 阶段的 <strong>Violation check</strong> 要增加「离最近障碍还有多远」这一项（现在只查奇异距离与限位余量）；<strong>Connectivity check</strong> 的判据也要改——原来问「在不在同一 aspect」，加了碰撞之后要问「在不在同一<strong>无碰撞</strong>连通块」。这三处是本课按第 2 节结构做的推理，论文把这件事列为后续工作（局限 2），没有给实现细节。</p>
+        <p><strong>(c)</strong> 因为 $q_{R}$ 一旦允许连续变化，4R 链就不再退化成 3R 链，第 1 讲第 6–7 节那套「奇异性只依赖 $q_{2}$、$q_{3}$、可以在二维切片上分析」的结论全部失效——你要在 4 维（或 7 维）空间里重新做奇异分析与 aspect 划分。换句话说：<strong>「可分析」是用「不连续调冗余」买来的</strong>，两者不可能同时要。</p>
+        <p><strong>(d)</strong> <strong>非尖点</strong>是理论上限：它动摇的是「aspect 内分支唯一」这个前提，补一个模块解决不了，得改划分理论（细分 aspect）。<strong>碰撞</strong>与<strong>接触力</strong>更像工程缺口：前者是把环境几何接进已有检查，后者要换/加动力学层，方法框架（算边界、认证、必要时停）本身不必推翻。<strong>$q_{R}$ 固定</strong>是设计取舍而非缺陷——它换来的是可分析性，属于「有意为之的局限」。</p>
+      </details>
+    </div>
+
+    <div class="exercise">
+      <h4>练习5（判断）：novelty 越高越好吗</h4>
+      <p><strong>(a)</strong> 增量学习为什么按 novelty 挑样本，而不是把所有示教平均、或随机挑？<strong>(b)</strong> novelty 高是否必然意味着这条样本「应该学」？给出一个反例式的担心。<strong>(c)</strong> 材料能不能回答 (b)？它给了什么、没给什么？<strong>(d)</strong> 结合第 2 节的认证回路，说明为什么 novelty 采样必须和 aspect 结构<strong>一起</strong>用才有意义。</p>
+      <details class="exercise-answer">
+        <summary>点击查看答案</summary>
+        <p><strong>(a)</strong> 因为策略是按 aspect 切的，示教通常只覆盖其中一两块，剩下几块完全没有数据。按 novelty 选（差异越大越强）等于<strong>优先补覆盖薄弱的地方</strong>——这些样本对参数的边际信息量最大。平均会让稀有的、信息量最高的转移轨迹被大量相似样本淹没；随机挑则可能反复采到已经学会的区域。</p>
+        <p><strong>(b)</strong> 不一定。novelty 只度量「与已有示教有多不一样」，<strong>不度量「这条不一样的东西是否可学、是否合法」</strong>。一条落在奇异面附近、或落在没有可行 aspect 的区域的转移轨迹，novelty 可以极高，但它要么无法执行、要么会把策略往不合法的定义域外推。</p>
+        <p><strong>(c)</strong> 不能。材料给了<strong>准则</strong>（差异越大越强）与<strong>采样方式</strong>（固定目标、变起点），但<strong>没给度量</strong>（用什么距离、在哪个空间算）、<strong>没给阈值</strong>、也<strong>没给可行性过滤</strong>。这三样恰好决定了它在实践中会不会把噪声当信息。</p>
+        <p><strong>(d)</strong> 因为「novelty 高」只是一个采样信号，它必须被翻译成「这块区域有没有策略、这块区域合不合法」。而后者完全由 aspect 划分与连通性检查给出：<strong>先有地图，才知道哪块是空白；先有认证，才知道空白里哪一块能去</strong>。没有 aspect 结构，novelty 只能告诉你「不一样」，告诉不了你「该不该学」——这正是第 2 节那套不学习的回路为什么必须和学习并置的原因。</p>
+      </details>
+    </div>
+
+    <div class="exercise">
+      <h4>练习6（论述）：「停下来是正确的输出」到底在说什么</h4>
+      <p><strong>(a)</strong> 用「认证回答的是什么问题」这个角度，解释为什么安全停止不是控制失败。<strong>(b)</strong> 有人反驳：「停下来的机器人什么也没干，这怎么能算正确？」请用「可证明性」而不是「任务完成度」回应他。<strong>(c)</strong> 如果把这套系统装到生产线上，安全停止会带来真实的产能损失。这个损失该由谁承担、该怎么设计才合理？（开放题，按你自己的判断答，但要求区分「技术判断」与「工程决策」。）</p>
+      <details class="exercise-answer">
+        <summary>点击查看答案</summary>
+        <p><strong>(a)</strong> 认证回答的是一个<strong>存在性问题</strong>：「存不存在一条不穿奇异面、不越限位的连续路径？」当答案是否，输出「不动」就是对这个问题的<strong>正确答案</strong>。把「停」叫失败，等于要求系统在答案是「否」的时候表现出「是」的行为——那不是鲁棒，那是掩盖。</p>
+        <p><strong>(b)</strong> 关键在<strong>你能证明什么</strong>。停下来之后可证明的状态是：机器人完好、没穿奇异面、没越限位。强行执行之后可证明的状态是：什么也没有——你可能恰好穿过去了，但没有任何依据说它<em>会</em>过去；而在奇异面附近，关节速度会发散，后果不是「差一点」而是「不可控」。在安全关键系统里，「无法证明安全」按「不安全」处理是标准立场，因为赌赢一万次的收益抵不上赌输一次的代价。</p>
+        <p><strong>(c)</strong> 参考思路：<strong>技术判断</strong>是「系统在证不出来时必须停」——这条不该因为产能压力而放宽，否则等于把安全责任转嫁给一个无法举证的算法。<strong>工程决策</strong>是「怎么让停得少、停得可预期」：例如把「停」变成可预警事件（提前在余量下降到阈值时上报，而不是到边界才停）、在规划期就用连通性检查筛掉不可行的任务分配、把 aspect 划分与工位布局一起优化。换句话说，<strong>技术侧负责「诚实」，工程侧负责「减少需要诚实的次数」</strong>——两者不能互相替代。</p>
+      </details>
+    </div>
+
+  </div>
+
+  <div class="nav-links">
+    <a href="0051-北理工分享-运动学智能跨机器人技能迁移-1.html" class="prev">← 一次示教，多机执行(1/2)：运动学智能与关节空间的结构分析</a>
+    <a href="0053-组内分享-钱李翔-云端MPC隐私保护-1.html" class="next">云端 MPC 的隐私保护(1/2)：外包计算与仿射掩码 →</a>
+    <a href="../index.html" class="home-link" style="text-align:center;display:block;margin-top:8px">🏠 返回课程馆</a>
+  </div>
+
+  <div class="foot-note">
+    <p>施老师大课堂 · 研讨会系列 36 · 北理工分享（2026-11-22）· 第 2 讲</p>
+    <p style="font-size:0.8rem;color:var(--text-secondary);margin-top:4px">内容来源：视频转写（Qwen3-ASR，133 条）+ PPT 版面文字（slide 10–16，中文版）+ 论文：Demonstrate once, execute on many: Kinematic intelligence for cross-robot skill transfer（IEEE T-RO）</p>
+  </div>
+</div>
+<script src="assets/shiclass.js"></script>
+<script src="../shared/lesson-tools.js"></script>
+</body>
+</html>

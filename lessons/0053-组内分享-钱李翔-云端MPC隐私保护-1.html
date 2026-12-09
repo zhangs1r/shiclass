@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>隐私保护云端 MPC(1/2)：两类攻击者与仿射掩码的等价重构 · 施老师大课堂</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Serif+SC:wght@600;700;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+
+<link rel="stylesheet" href="assets/shiclass.css">
+
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.10/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.10/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.10/dist/contrib/auto-render.min.js"
+  onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]});"></script>
+</head>
+<body>
+<div class="page">
+
+  <div class="hero">
+    <div class="eyebrow">研讨会系列 · 系列37 · 组内分享</div>
+    <h1>隐私保护云端 MPC(1/2)：两类攻击者与仿射掩码的等价重构</h1>
+    <p class="subtitle">想把非线性 MPC 送上云，动机很朴素：机载芯片算不动，而 5G 的延迟已经足够低。可一旦状态和模型都上传，云端与信道就成了两条泄露线。这篇 Automatica brief paper 的答案是「掩码」而不是「加密」——它不追求让人解不开，只追求让人解不唯一。第一讲走到等价性为止：掩码怎么定义、动态与代价怎么跟着变形、以及为什么改写后的问题与原问题同解。</p>
+    <div class="hero-meta">
+      <span>📅 2026-11-28</span>
+      <span>🎙️ 组内分享 · 钱李翔</span>
+      <span>📚 论文：Privacy-preserving nonlinear cloud-based model predictive control via affine masking（Automatica 171 (2025) 111939）</span>
+    </div>
+  </div>
+
+  <div class="lead-grid">
+    <div class="callout">
+      <h4>🎯 学完本节，你应能</h4>
+      <ul>
+        <li>说清云端 MPC 的两个现实驱动力（机载算力缺口、5G 低延迟），以及它换来的两处信任缺口</li>
+        <li>把同态加密、差分隐私、线性仿射变换这三条已有路线各自「卡在哪一格」讲出来，并指出本文要补的那个缺口</li>
+        <li>区分攻击者 A（外部窃听者）与攻击者 B（诚实但好奇的云）：前者被动、长期、攒样本；后者按协议执行，却看得到模型、代价、约束与每一步的状态与解</li>
+        <li>默写 P-1 的代价、动态、约束与决策变量堆叠，并说清 $x(k)$ 与 $x_{i|k}$ 的区别</li>
+        <li>从 $\bar{x}=P_{x}(x+t_{x})$ 出发，三步推出 $\bar{f}$、$\bar{g}$，并解释 $\bar{f}$ 里为什么会凭空冒出 $-g(x)t_{u}$</li>
+        <li>把二次代价与一次代价配平成 $\bar{Q},\bar{q},\bar{R},\bar{r},\bar{Q}_{f},\bar{q}_{f}$，并说清常数项为什么可以整块丢掉</li>
+        <li>用反证法复述 Lemma 1，并指出证明里「同一个常数 $\varrho$ 在两边同时减掉」这一步为什么合法</li>
+        <li>说明本讲只证明了「同解」，并没有证明「隐私」——后者是第二讲的事</li>
+      </ul>
+    </div>
+    <div class="callout">
+      <h4>🔑 核心思想</h4>
+      <p><strong>掩码不是加密。</strong>加密的目标是让人解不开；掩码的目标是让人解不<em>唯一</em>。一旦把「看不懂」换成「看到的是另一组同样合法、同样自洽的数据」，云端就可以在完全不懂明文的前提下，用一个被改写过的、但最优解一一对应的问题，算出正确的控制量。</p>
+      <p>整篇论文的骨架就是这句话的三段：先给一个攻击者模型（他究竟能看到什么），再给一组变换（让看到的东西对应无穷多组明文），最后证明这组变换不改变最优解。本讲覆盖前两段半——威胁、掩码、等价性；<strong>隐私度量</strong>（候选集基数无穷、直径无穷）留给第二讲，因为那一步才是把「看起来安全」变成「可证明安全」的地方。</p>
+      <p>而它的代价也在这里埋着：等价性只保证「云端算得对」，不保证「云端猜不到」。这两件事在全文里被彻底分开处理，读的时候千万不要混。</p>
+    </div>
+  </div>
+
+  <div class="toc">
+    <h3>📖 目录</h3>
+    <ul>
+      <li><a href="#sec1">1. 为什么要上云，又为什么不敢上（slide 01–02）</a></li>
+      <li><a href="#sec2">2. 三条已有路线，各差一格（slide 03）</a></li>
+      <li><a href="#sec3">3. 两条泄露线：窃听者与「好奇的云」（slide 04）</a></li>
+      <li><a href="#sec4">4. 把原问题写成 P-1：代价、动态、约束与堆叠（slide 05–06）</a></li>
+      <li><a href="#sec5">5. 掩码的定义，以及动态长成了什么样（slide 07 前段）</a></li>
+      <li><a href="#sec6">6. 代价配平与约束集的像（slide 07 后段）</a></li>
+      <li><a href="#sec7">7. Lemma 1：最优解一一对应（slide 09）</a></li>
+      <li><a href="#sec8">8. 本讲收口：三件事已经就位，还差一件</a></li>
+      <li><a href="#quiz">📝 练习与自测</a></li>
+    </ul>
+  </div>
+
+  <div id="sec1" class="section-card">
+    <h2>1. 为什么要上云，又为什么不敢上（slide 01–02）</h2>
+    <p>分享人开场第一句就把题目念得有点绕：「云端非线性 MPC 的、基于仿射掩码的隐私保护」。三个关键词对应三个层次——<strong>cloud-based MPC</strong> 是场景，<strong>nonlinear</strong> 是难点所在，<strong>affine masking</strong> 是手段。这一节先把场景讲清楚，因为后面所有的威胁、所有的记号，都是场景逼出来的。</p>
+
+    <h3>1.1 算力缺口是真实的，而且非线性把它放大了</h3>
+    <p>动机只有一句话：现在的非线性 MPC，机载芯片算力可能不够，所以要用云端帮忙算。这句话听起来像偷懒，其实点到了一个结构性事实——<strong>非线性 MPC 每一步都要解一个非凸优化问题</strong>，而线性 MPC 在每步只解一个二次规划。二次规划有成熟的内点法，规模不大时毫秒级就能收敛；而非凸问题没有「一步到位」的解法，只能靠迭代，迭代次数还取决于初值与局部地形。采样周期又卡在那儿：控制回路不会因为你的优化器没收敛就停下来等。</p>
+    <p>于是算力缺口不是「差一点」，而是<strong>量级上不匹配</strong>。分享人补上的第二句是「现在 5G 的延迟也比较低，所以云端控制是可行的」——这就是把问题从「算不动」变成「算得动，但要出门算」。</p>
+
+    <div class="callout callout-note">
+      <h4>📝 现场问答：先把 cloud-based 这个词掰清楚</h4>
+      <p><strong>老师</strong>：「因为你这个第一次讲嘛……你刚刚说的那个词嘛，你一个指的是云端，另外一个指的是什么呢？」</p>
+      <p><strong>分享人</strong>：「基于云端的控制。」</p>
+      <p><strong>老师</strong>：「哦，基于 cloud-based 的，是这个意思吧？」</p>
+      <p>这段对话值得记下来，因为 <strong>cloud-based control</strong> 这个术语本身就规定了架构：被控对象（plant）留在本地，控制器（这里是 MPC 优化问题）搬到云端，两者之间靠网络闭环。它不是一个「云计算加速器」，而是<strong>把控制回路的一部分物理地移出了现场</strong>。所有后续的隐私问题，都源于这个「移出」。</p>
+      <p>老师紧接着还确认了另一件事：「所以它做的是一个控制的事情，不是一个 estimation 的事情，是吧？」——这一点很重要。后面第二讲会扩展到一个「状态不可测、只有输出可测」的版本，那时才会引入观测器；而<strong>本讲全程假设状态 $x(k)$ 本身是量得到的</strong>，上行的就是状态，不是估计值。</p>
+    </div>
+
+    <h3>1.2 上传换来的两处缺口</h3>
+    <p>数据一旦上行，缺口立刻出现两处，而且性质不同：</p>
+    <table>
+      <thead><tr><th>缺口</th><th>具体是什么</th><th>后果</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>模型侧</strong></td>
+          <td>握手阶段要把整个模型架构交给云端：$f(\cdot)$、$g(\cdot)$ 以及全部权重与约束集</td>
+          <td>云端（或任何拿到这份模型的人）知道了你的系统长什么样、你重视什么、你不能去哪儿</td>
+        </tr>
+        <tr>
+          <td><strong>数据侧</strong></td>
+          <td>执行阶段每一步都把状态传上去，把输入拿回来</td>
+          <td>一条状态轨迹就是一份行为记录：它在做什么任务、走到哪、准备去哪，全在里面</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>注意这两处缺口<strong>不能靠同一种办法堵</strong>。模型侧的泄露是「一次性、静态」的——握手时就交出去了；数据侧的泄露是「持续性、动态」的——每个采样周期都在发生。本文的方案要同时处理这两者，这也是为什么它的架构里既有「握手阶段传一堆带横线的参数」，又有「执行阶段对每个 $x(k)$ 做一次掩码」。</p>
+
+    <h3>1.3 全篇的五个部分</h3>
+    <p>目录页把分享分成五块，两讲正好一分为二：</p>
+    <table>
+      <thead><tr><th>序号</th><th>标题</th><th>一句话</th><th>本讲</th></tr></thead>
+      <tbody>
+        <tr><td><strong>01</strong></td><td>云端 MPC 与隐私威胁</td><td>算力缺口、5G 带来的现实变化，以及两类攻击者</td><td>✅ 第 1–3 节</td></tr>
+        <tr><td><strong>02</strong></td><td>仿射掩码</td><td>对原模型做仿射变换，动态、代价、约束同步改写</td><td>✅ 第 5–6 节</td></tr>
+        <tr><td><strong>03</strong></td><td>等价性证明</td><td>变换后的问题与原问题同解（Lemma 1）</td><td>✅ 第 7 节</td></tr>
+        <tr><td><strong>04</strong></td><td>隐私度量</td><td>候选集基数无穷 + 直径无穷，以及两条证明的思路</td><td>第二讲</td></tr>
+        <tr><td><strong>05</strong></td><td>仿真验证</td><td>四旋翼算例与计算开销对比</td><td>第二讲</td></tr>
+      </tbody>
+    </table>
+    <p>这个顺序不是随意的：<strong>先把攻击者说清楚，才有资格谈「掩成什么样」</strong>；先证明「改写不改变解」，才敢让云端去解改写后的问题；最后才需要用「基数无穷 + 直径无穷」去说明「改写确实挡住了攻击者」。反过来读也成立——如果第 3 节的威胁模型是假的，后面全部白做。</p>
+
+    <div class="callout callout-note">
+      <h4>📝 ASR 术语对照（全文只在此处列一次）</h4>
+      <p>视频由语音识别转写，专名与术语错得比较集中，这里一次列全，正文一律用右列写法：</p>
+      <table>
+        <thead><tr><th>转写里出现的写法</th><th>应为</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td>钱立祥</td><td>钱李翔</td><td>分享人姓名；共享屏幕标注与材料口径均为此名</td></tr>
+          <tr><td>云机</td><td>云端（cloud-based）</td><td>「cloud-based control」被听成两个字，现场老师专门纠正过</td></tr>
+          <tr><td>仿式演码</td><td>仿射掩码（affine masking）</td><td>本文的核心手段，标题里的 affine masking</td></tr>
+          <tr><td>基载芯片</td><td>机载芯片</td><td>指被控对象自带的计算单元，与云端算力相对</td></tr>
+          <tr><td>五G</td><td>5G</td><td>指移动通信网络，正文统一写 5G</td></tr>
+          <tr><td>离散的C模型</td><td>离散时间模型</td><td>「C」是「时间」的误听，指 $x_{i+1|k}=f(x_{i|k})+g(x_{i|k})u_{i|k}$ 这一族</td></tr>
+          <tr><td>约数</td><td>约束</td><td>constraint；正文一律写「约束」「约束集」</td></tr>
+          <tr><td>后选集</td><td>候选集</td><td>指攻击者反推时得到的那个解集合，第二讲的核心对象</td></tr>
+          <tr><td>延码</td><td>掩码</td><td>同一术语的另一种误听，出现在仿真轨迹那一段</td></tr>
+          <tr><td>肯提纽斯</td><td>continuous</td><td>出现在「Lipschitz continuous」这一串里，被整体音译了</td></tr>
+        </tbody>
+      </table>
+      <p><strong>记法</strong>：$x(k)$ 是 $k$ 时刻的<strong>真实状态</strong>；$x_{i|k}$ 是在 $k$ 时刻对第 $i$ 步的<strong>预测</strong>，$i=0$ 时它就是 $x(k)$；$u_{i|k}$ 同理；$U_{k}$ 是把整段输入竖着摞起来的决策变量。带上划线的符号（$\bar{x}$、$\bar{f}$、$\bar{Q}$ …）一律表示「在掩码坐标里的对应物」。</p>
+    </div>
+  </div>
+
+  <div id="sec2" class="section-card">
+    <h2>2. 三条已有路线，各差一格（slide 03）</h2>
+    <p>面对「云端不可信」这件事，文献里已经有三条路。分享人用一张四行表把它们摆在一起，真正的信息不在「谁更好」，而在<strong>每一行各自被什么卡住</strong>。</p>
+    <table>
+      <thead><tr><th>方法</th><th>做法</th><th>代价 / 边界</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>同态加密</strong></td>
+          <td>在密文上直接求解 MPC</td>
+          <td>隐私强，但加解密会增加计算量，<strong>单步约 70 ms</strong></td>
+        </tr>
+        <tr>
+          <td><strong>差分隐私</strong></td>
+          <td>发布前给信号注入噪声</td>
+          <td>很轻，但噪声损性能，<strong>还可能破坏约束</strong></td>
+        </tr>
+        <tr>
+          <td><strong>线性仿射变换</strong></td>
+          <td>换基 + 构造等价线性问题</td>
+          <td>轻，但<strong>只覆盖线性系统</strong>，约束条件也受限</td>
+        </tr>
+        <tr>
+          <td><strong>本文</strong></td>
+          <td><strong>非线性系统上的仿射掩码 + 等价重构</strong></td>
+          <td><strong>一般二次代价、状态与输入约束都覆盖</strong></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h3>2.1 同态加密：隐私最强，但贵在「每一步」</h3>
+    <p>同态加密（homomorphic encryption）的思路最直白：既然不能给云端看明文，就给它密文，让它在密文上做运算，结果解密后正好等于明文运算的结果。数学上这是最干净的——<strong>隐私是密码学意义上的，不依赖任何「攻击者不知道参数」的假设</strong>。</p>
+    <p>但代价落在时间上：单步约 70 ms。这个数字要放在控制回路里才有意义——它不只是「慢一点」，而是<strong>把采样周期的下限直接抬到了几十毫秒的量级</strong>。而且这是「单步」的开销，MPC 还要在一步之内完成一次完整的优化迭代（通常是几十次内层迭代），真实开销会随问题规模继续放大。分享人在后面的仿真对比里也证实了这一点：「前面不是说同态加密那个计算量比较大，从这种看，它计算量确实很大。」</p>
+    <p>所以 HE 的困境是：<strong>它把隐私做到了极致，同时把实时性做到了不可用</strong>。这不是实现问题，是原理问题——同态运算的每一次乘法都要处理噪声增长，而 MPC 的内层迭代本质上就是大量乘法。</p>
+
+    <h3>2.2 差分隐私：便宜，但它改的是「答案」</h3>
+    <p>差分隐私（differential privacy）走的是另一头：不加密，只在发布前给信号注入噪声，让任何单个样本的影响被噪声淹没。它的成本几乎为零，实现也简单，所以在数据发布场景里非常流行。</p>
+    <p>可它有两个在控制里致命的副作用。第一，<strong>噪声损性能</strong>——这一点好理解，注入的噪声会顺着闭环传播，稳态误差、跟踪精度都要付账。第二，也是更麻烦的：<strong>还可能破坏约束</strong>。约束在 MPC 里是硬性的可行性条件，$x_{i|k} \in \mathcal{X}$ 是「必须在里面」，不是「尽量在里面」。而噪声加在信号上，是不认约束边界的——本来贴着边界走的那个点，加完噪声就可能出去了。一旦出去，问题从「性能下降」直接变成「不可行」，控制器要么无解，要么解出来的东西物理上不能执行。</p>
+    <p>换句话说，差分隐私保护的是<strong>统计意义上的个体</strong>，而 MPC 关心的是<strong>逐点的可行性</strong>。这两套语言不太兼容。</p>
+
+    <h3>2.3 线性仿射变换：思路对，但只在线性系统上闭合</h3>
+    <p>第三条路和本文最像：换一个坐标，把问题变成另一个等价问题，让云端在「另一个坐标」里求解。它的优点是轻——只是一次矩阵乘法，开销可以忽略。</p>
+    <p>但它的适用范围被两件事锁死。第一，<strong>只覆盖线性系统</strong>：线性系统在可逆线性变换下仍然是线性系统，$A x + B u$ 变成 $\bar{A}\bar{x}+\bar{B}\bar{u}$，形式不变、系数可算，整套推导能闭合。第二，<strong>约束条件也受限</strong>：如果约束是 $x \in \mathcal{X}$ 这种一般集合，变换后的集合 $\bar{\mathcal{X}}$ 未必还能用原来的不等式形式表达；只有当 $\mathcal{X}$ 是某种「变换下保持形状」的集合（比如对称的多面体、球、盒子）时，才能写回熟悉的约束。</p>
+    <p>于是缺口非常清楚，分享人自己也把它说成一句话：<strong>把「等价重构」从线性系统推到非线性系统</strong>。注意这句话的分量——它不是「把方法再推广一点」，而是要回答一个结构性问题：</p>
+    <div class="callout callout-key">
+      <h4>🔑 非线性到底让哪一步变难了</h4>
+      <p>线性情形下，$x_{i+1}=Ax_{i}+Bu_{i}$ 经过 $x=P^{-1}\bar{x}-t$ 之后，仍然是同一个 $A$、$B$ 的线性式，只是系数被 $P$ 左右夹了一下（相似变换）。所以「换坐标」不改变系统的<strong>函数形式</strong>。</p>
+      <p>非线性情形下，$f(\cdot)$ 和 $g(\cdot)$ 是任意函数，$f(P_{x}^{-1}\bar{x}-t_{x})$ 既不是 $f(\bar{x})$，也不是任何已知形式。你不能只说「换个基」，必须<strong>把整个函数重新定义一遍</strong>：$\bar{f}(\bar{x}):=P_{x}(f(x)-g(x)t_{u}+t_{x})$。这一句「重新定义」，就是本文相对线性方法多出来的全部工作，也是它为什么必须对 $f$、$g$ 不加任何额外假设（不要求凸、不要求 Lipschitz）——一旦加了假设，推广就打了折扣。</p>
+      <p>更要紧的是：$g(x)$ 和 $u$ 是<strong>乘在一起</strong>的。平移 $t_{u}$ 一旦进入输入，就会通过 $g(x)$ 漏进动态里，所以 $\bar{f}$ 里必须把 $-g(x)t_{u}$ 这一项补回来。这是非线性特有的麻烦，线性情形下它会被 $B t_{u}$ 这个常数吸收掉，看不出来。</p>
+    </div>
+
+    <h3>2.4 三条路的三角</h3>
+    <p>把三行放在一起看，会发现它们其实是在一个三角上各占一个角：<strong>隐私强度</strong>（HE 最强）、<strong>计算开销</strong>（DP 与线性变换最轻）、<strong>性能保真</strong>（HE 不改问题、DP 改答案、线性变换改适用域）。你很难同时要三个。</p>
+    <table>
+      <thead><tr><th></th><th>隐私强度</th><th>计算开销</th><th>性能保真</th><th>适用系统</th></tr></thead>
+      <tbody>
+        <tr><td>同态加密</td><td>密码学级</td><td>高（单步约 70 ms）</td><td>不改问题</td><td>取决于能否密文求解</td></tr>
+        <tr><td>差分隐私</td><td>统计级</td><td>极低</td><td>损性能，可能破约束</td><td>通用</td></tr>
+        <tr><td>线性仿射变换</td><td>依赖「参数未知」假设</td><td>极低</td><td>完全保真（同解）</td><td>仅线性系统</td></tr>
+        <tr><td><strong>本文</strong></td><td>依赖「参数未知」假设</td><td>极低</td><td>完全保真（同解）</td><td><strong>非线性系统</strong></td></tr>
+      </tbody>
+    </table>
+    <p>本文选的是「跟线性仿射变换同一个角，但把适用系统那一栏从线性换成非线性」。这解释了它为什么不去碰同态加密的路线：<strong>它要的不是更强的隐私，而是同样轻的前提下更广的适用面</strong>。也解释了它为什么必须把「等价性」证明得那么干净——因为它的隐私性依赖一个假设（下面第 4 节的假设 1），只有等价性是完全无条件的，所以那一半必须滴水不漏。</p>
+  </div>
+
+  <div id="sec3" class="section-card">
+    <h2>3. 两条泄露线：窃听者与「好奇的云」（slide 04）</h2>
+    <p>威胁模型这一页是全篇的地基。分享人把它分成两类，两类的能力完全不同，因此要防的东西也不同。</p>
+
+    <div class="grid-2">
+      <div class="mini-card">
+        <h4>攻击者 A · 外部窃听者</h4>
+        <p>被动截获信道报文。<strong>不改、不发、只收</strong>。特点是<strong>可以长期监听</strong>：单看一步的 $x(k)$ 也许说明不了什么，但攒够样本之后，轨迹的形状、周期性、突变点都会浮出来，反推状态与输入就成了一个统计问题。</p>
+        <p>这类攻击者的优势是<strong>时间</strong>，劣势是<strong>不知道模型</strong>。</p>
+      </div>
+      <div class="mini-card">
+        <h4>攻击者 B · 诚实但好奇的云</h4>
+        <p>按协议老实执行，不篡改、不拒绝服务，但<strong>能看到全部中间数据</strong>：模型 $f,g$、代价权重 $Q,R,Q_{f},q,r,q_{f}$、约束集 $\mathcal{X},\mathcal{U},\mathcal{X}_{f}$，以及每一步的状态与解。</p>
+        <p>这类攻击者的优势是<strong>知道一切</strong>，唯一的约束是「不许违约」。</p>
+      </div>
+    </div>
+
+    <p>把两类放在一起，能看出一个常被忽略的点：<strong>它们的知识结构是互补的</strong>。外部窃听者有时间但没有模型，云端有模型但（在本文的假设下）拿不到明文参数。所以一个方案如果想同时挡住两者，就必须让「有时间的人」和「有模型的人」都得不到足够的信息去反推——这正是第 4 节假设 1 要处理的事情。</p>
+
+    <h3>3.1 图 1：常规云 MPC 的走线</h3>
+    <p>常规架构（材料里的图 1）画起来很朴素，但每一根箭头都是泄露点：</p>
+    <table>
+      <thead><tr><th>位置</th><th>内容</th><th>方向</th><th>泄露了什么</th></tr></thead>
+      <tbody>
+        <tr><td>Plant 内部</td><td>Sensor → System → Actuator 闭环</td><td>本地</td><td>不泄露（物理闭环）</td></tr>
+        <tr><td><strong>上行</strong></td><td>$x(k)$ 明文</td><td>Plant → Cloud</td><td>当前状态，逐拍、连续、可累积</td></tr>
+        <tr><td><strong>下行</strong></td><td>$u(k)$ 明文</td><td>Cloud → Plant</td><td>控制器行为，等价于「策略」本身</td></tr>
+        <tr><td><strong>握手</strong></td><td>模型与全部参数</td><td>Plant → Cloud</td><td>$f(\cdot),g(\cdot),Q,R,Q_{f},q,r,q_{f},\mathcal{X},\mathcal{U},\mathcal{X}_{f}$</td></tr>
+      </tbody>
+    </table>
+    <p>注意最后一行其实最要命：<strong>它把「问题」本身交出去了</strong>。有了模型和代价，云端不但知道你在干什么，还知道你在优化什么——你的偏好、你的取舍、你的安全边界，全在权重和约束集里写着。这也是为什么本文的方案里，「握手阶段传的东西也要改写」是必需的一步，而不是顺手做的优化。</p>
+
+    <h3>3.2 本文的改法：两根箭头上各加一个环节</h3>
+    <p>改动小得几乎是外科手术式的：</p>
+    <ul>
+      <li><strong>上行</strong>：在 $x(k)$ 上行的箭头上加一次<strong>掩码</strong>（mapping）。云端收到的不是 $x(k)$，而是 $\bar{x}(k)$。</li>
+      <li><strong>下行</strong>：在 $u(k)$ 下行的箭头上加一次<strong>逆变换</strong>（inverse mapping）。Plant 拿到 $\bar{u}(k)$ 之后，自己还原成 $u(k)$ 再送给执行器。</li>
+      <li><strong>握手</strong>：云端收到的模型也一起换成 $\bar{f}$、$\bar{g}$，权重换成 $\bar{Q},\bar{R},\bar{Q}_{f},\bar{q},\bar{r},\bar{q}_{f}$，约束换成 $\bar{\mathcal{X}},\bar{\mathcal{U}},\bar{\mathcal{X}}_{f}$。</li>
+    </ul>
+    <p>关键在第三行：<strong>云端从头到尾不知道自己在解的是「另一个坐标下的」问题</strong>。它看到的是一个完整、自洽、形式正常的 MPC 问题（P-2），只是参数长得很奇怪。它按标准流程求解，报出一个最优的 $\bar{U}^{*}_{k}$；Plant 逆变换回去，拿到的正好是 P-1 的最优解。这就是「看不懂仍能算对」——也是为什么第 7 节的 Lemma 1 必须是<strong>等价</strong>而不是「近似」：差一点点，闭环就会慢慢跑偏。</p>
+
+    <div class="callout callout-note">
+      <h4>📝 现场问答：「好奇」到底该不该包含「作恶」</h4>
+      <p>这一段有两位老师接力追问，值得完整记下来，因为它把 threat model 的边界划清楚了。</p>
+      <p><strong>第二位老师</strong>：「就是那个攻击者 B，就这一部分是什么意思？攻击者 B 就是云端吗？」——分享人回答：攻击者 A 是传输过程中有人窃取数据，云端这边「比如说篡改你的 $u(k)$ 什么」。</p>
+      <p><strong>老师</strong>（纠正）：「我觉得不是这个意思，它就是 <em>curious</em>，就是它想说的是这个云端……它不一定能害你，但是它可以对你的信息比较好奇，所以它可能比较想精确地知道关于你的一切信息。所以你看它是能知道你的所有信息，但是它不一定会恶意去改你，它的这个外部窃听者是另外一种。」</p>
+      <p><strong>老师</strong>（接着追问完整性）：「它这个云端，比如说它可以传给你错的数据。那传给你错的，不在于你加不加密——如果你不加密，我不是也可以给你些错的嘛？」然后自己接了一句关键的：「那这个云是它买的一种服务呀，你买的服务……你如果一直算得不好，我就不要你了呀……但是我的信息被你偷去了多少，那这个我外部是不知道的。」</p>
+      <p>这三段合起来，把 <strong>honest-but-curious</strong> 这个模型解释得很透彻：<strong>它防的是「偷看」，不是「下毒」</strong>。篡改是完整性问题（integrity），有另外一套工具（签名、校验、冗余、可验证计算）；本文只处理机密性（confidentiality）。这不是疏漏，而是把一个可证的问题先做干净——你把两件事混在一个模型里，最后两件都证不清楚。</p>
+      <p>顺带说，老师那句「就跟用手机一样，GPT 一直给你很好的答案，但它到底偷了你多少信息，你其实是不清楚的」——这句话解释了为什么这个 threat model 不是学术虚构：<strong>你买的是服务质量，付出的是数据</strong>，而你无法审计这笔交易。</p>
+    </div>
+  </div>
+
+  <div id="sec4" class="section-card">
+    <h2>4. 把原问题写成 P-1：代价、动态、约束与堆叠（slide 05–06）</h2>
+    <p>现在把场景收成数学。这一页的信息量最大，也最容易被跳过——但它值得逐项看，因为后面所有「加横线」的变换，都是逐项对着这几个式子做的。</p>
+
+    <h3>4.1 代价函数</h3>
+    <div class="formula-box">
+      $$\min_{U} J_{N}(x(k), U_{k}) = \sum_{i=0}^{N-1}\left( x_{i|k}^{\top} Q x_{i|k} + q^{\top} x_{i|k} + u_{i|k}^{\top} R u_{i|k} + r^{\top} u_{i|k} \right) + x_{N|k}^{\top} Q_{f} x_{N|k} + q_{f}^{\top} x_{N|k}$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">P-1 的目标函数（材料中不编号，正文称「P-1 的代价」）。四项一组，逐段累加，最后补一个终端项。</p>
+    </div>
+    <p>逐项读：<strong>$x_{i|k}^{\top}Qx_{i|k}$</strong> 罚状态偏离（二次型，$Q$ 对称半正定）；<strong>$q^{\top}x_{i|k}$</strong> 是一次项，用来表达「朝某个方向偏」的偏好（比如希望某个状态量尽量大）；<strong>$u_{i|k}^{\top}Ru_{i|k}$</strong> 罚控制能量；<strong>$r^{\top}u_{i|k}$</strong> 是一次项，可以表达执行器的偏置或经济性；终端项 $x_{N|k}^{\top}Q_{f}x_{N|k}+q_{f}^{\top}x_{N|k}$ 则是把「终点要好」这件事单独加权，它承担的是闭环稳定性论证里的角色。</p>
+    <p>特别注意<strong>一次项 $q$ 与 $r$ 的存在</strong>。很多教材里的 MPC 只有二次项，于是「换坐标」这件事变得平凡；而一旦有了一次项，坐标平移 $t$ 就会和它纠缠出一堆常数与交叉项，配平才有意义。这也是本讲第 6 节的主要工作量来源。</p>
+
+    <div class="callout callout-note">
+      <h4>📝 现场问答：老师的三连问</h4>
+      <p>这是本节最有价值的部分，组会现场把三个「不该含糊」的前提逐条钉死了。</p>
+      <p><strong>第一问：$Q$ 有什么要求？</strong>分享人先答「是对称的」，老师追问「只要对称就行了吗？没有其他要求吗？」分享人答「这个我没了解」。老师再问「你们这个课程里面 MPC 学过吗？」然后自己点出来：「有没有说它是要半正定的？」分享人：「哦对对对，忘了忘了。」</p>
+      <p><strong>为什么这一条不能忘</strong>：$Q$ 对称半正定（通常还要求正定）是二次型不出负曲率的前提。$Q$ 一旦不定，代价函数对状态就不是凸的，连「离目标越近代价越小」这个最基本的直觉都不成立，后面的等价性讨论就失去了意义。这条在标准 MPC 里是默认要求，而它恰恰是最容易被「默认」掉的一条。</p>
+      <p><strong>第二问：$f$ 和 $g$ 有没有额外条件？</strong>老师连问三遍：「它只要是非线性函数就行了吗？」「需不需要什么 Lipschitz continuous 这些其他的条件？」分享人答：「就是非线性就行，没有其他条件。」老师又试：「可不有什么凸啊或者那些东西呢？」——「那个不需要吧，论文中也没提。」</p>
+      <p><strong>这条的后果很大</strong>：如果对 $f,g$ 不加任何假设，那么这篇论文的结论就<strong>不依赖系统的任何结构性质</strong>——不凸、不光滑、不 Lipschitz，都能套。这既是它的普适性来源，也是它的软肋：后面第 7 节的等价性证明之所以只有那么短，正是因为它不需要用到任何光滑性或凸性；反过来，也正是因为什么结构都没用，它能提供的保证也就只有「同解」这么一条。</p>
+      <p><strong>第三问：$x(k)$ 和 $x_{i|k}$ 有什么区别？</strong>老师指着最后一行的 $x_{0|k}=x(k)$ 问「这是什么意思」，然后自己总结：「所以其实你的这一套符号里面，$x$ 带括号的 $k$ 指的是真实的状态；那种 $0|k$、$1|k$、$2|k$，其实是你做 MPC 时候的一种预测的状态。」分享人：「对。」——这一条必须记牢，因为整篇论文的「掩码」作用在 $x(k)$ 上（真实测量），而代价里出现的是预测序列。</p>
+    </div>
+
+    <h3>4.2 动态与约束</h3>
+    <div class="formula-box">
+      $$\begin{aligned}
+      & x_{i+1|k} = f(x_{i|k}) + g(x_{i|k})\, u_{i|k}, \quad i = 0, \ldots, N-1, \\
+      & x_{i|k} \in \mathcal{X}, \; i = 1, \ldots, N-1; \qquad u_{i|k} \in \mathcal{U}, \; i = 0, \ldots, N-1; \qquad x_{N|k} \in \mathcal{X}_{f}, \\
+      & x_{0|k} = x(k), \quad U_{k} = [u_{0|k}^{\top}, \ldots, u_{N-1|k}^{\top}]^{\top}.
+      \end{aligned}$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">P-1 的动态、约束与初始条件。注意状态约束从 $i=1$ 开始——$i=0$ 那一步是给定的事实，不参与优化。</p>
+    </div>
+    <p>三个约束集各管一段：$\mathcal{X}$ 管预测horizon内的中间状态，$\mathcal{U}$ 管每一步输入，$\mathcal{X}_{f}$ 管终端状态（terminal set，用来保证递归可行性/稳定性）。$U_{k}$ 是把整段输入<strong>竖着摞起来</strong>的列向量，它是真正被优化的那个变量——维数是 $N\cdot m$。</p>
+    <p>还有一处细节容易被忽略：动态里的 $g(x_{i|k})\,u_{i|k}$ 是<strong>函数乘向量</strong>，不是矩阵乘向量。这个写法覆盖面很广（$g$ 可以输出时变矩阵，也可以是控制仿射型系统的输入通道），但它也意味着<strong>输入和状态在乘法里纠缠</strong>——这正是第 5 节推导里 $-g(x)t_{u}$ 那一项的来源。</p>
+
+    <h3>4.3 P-2：把所有符号加一道横线</h3>
+    <p>云端要解的问题（材料里叫 P-2），形式上与 P-1 一模一样，只是每个符号都带上了横线：</p>
+    <div class="formula-box">
+      $$\begin{aligned}
+      \min_{\bar{U}} \bar{J}_{N}(\bar{x}(k), \bar{U}_{k}) &= \sum_{i=0}^{N-1}\left( \bar{x}_{i|k}^{\top} \bar{Q} \bar{x}_{i|k} + \bar{q}^{\top} \bar{x}_{i|k} + \bar{u}_{i|k}^{\top} \bar{R} \bar{u}_{i|k} + \bar{r}^{\top} \bar{u}_{i|k} \right) \\
+      &\quad + \bar{x}_{N|k}^{\top} \bar{Q}_{f} \bar{x}_{N|k} + \bar{q}_{f}^{\top} \bar{x}_{N|k} \\
+      \text{s.t.}\quad & \bar{x}_{i+1|k} = \bar{f}(\bar{x}_{i|k}) + \bar{g}(\bar{x}_{i|k})\,\bar{u}_{i|k}, \quad i = 0, \ldots, N-1, \\
+      & \bar{x}_{i|k} \in \bar{\mathcal{X}}, \quad \bar{u}_{i|k} \in \bar{\mathcal{U}}, \quad \bar{x}_{N|k} \in \bar{\mathcal{X}}_{f}, \\
+      & \bar{x}_{0|k} = \bar{x}(k), \quad \bar{U}_{k} = [\bar{u}_{0|k}^{\top}, \ldots, \bar{u}_{N-1|k}^{\top}]^{\top}.
+      \end{aligned}$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">P-2：云端唯一看到的那个问题。它和 P-1 的差别只在于「换成哪一组数」——结构、形式、约束的类型完全一致。</p>
+    </div>
+    <p>这张对比本身就在传递一个信息：<strong>P-2 不是「另一个问题」，是 P-1 在另一组坐标下的同一个问题</strong>。所以云端不需要任何特殊求解器，也不需要知道自己在处理隐私数据——它只是收到了一份参数长得比较怪的 MPC 任务。这是整个方案在工程上最讨喜的地方：<strong>零改造接入</strong>。</p>
+
+    <h3>4.4 假设 1：全文的安全支柱，也是全文最脆的一环</h3>
+    <div class="callout callout-key">
+      <h4>🔑 假设 1</h4>
+      <p>外部窃听者与不可信云端只能拿到交换的 $\bar{x}(k)$、$\bar{u}(k)$，对系统动态、仿射方案与 $(P,t)$ <strong>没有任何先验知识</strong>。</p>
+      <p>换句话说：攻击者看得到密文，但既不知道明文模型，也不知道掩码参数。这个假设撑起了后面全部的隐私论证——第二讲里「候选集基数无穷」的证明，本质上就是「给定 $\bar{x},\bar{u}$，满足假设 1 的 $(P,t)$ 有无穷多组」。</p>
+    </div>
+    <p>现场老师对这个假设的追问非常直接，而且两次都问到了点上：</p>
+    <div class="callout callout-note">
+      <h4>📝 现场问答：如果 P 被知道了呢</h4>
+      <p><strong>老师</strong>：「我在这个过程中，万一有一个其他人，但凡知道了你的 $P_{x},P_{u},t_{x},t_{u}$，是不是就可以完全解密你这一套了？」</p>
+      <p><strong>分享人</strong>：「对，然后这就是这个整个论文的假设，就是别人什么都不知道，只能拿到这个 $\bar{x}$ 和 $\bar{u}$。」</p>
+      <p><strong>老师</strong>（换个方向再问）：「那这个云端呢，他知道 $P_{x}$ 和 $P_{u}$ 吗？」——「不知道。」「他不知道，他在算的过程中，要不要用 $P_{x},P_{u}$ 去帮他算里面的一些 MPC 的部分呢？」——「他用的都是我们变换后的值。」</p>
+      <p><strong>老师</strong>（最狠的一问）：「那他其实是可以推断出一些额外的信息的呀，因为你比如说你那个 $\bar{Q}$、$\bar{R}$，他们都是 $Q$ 和 $R$ 乘上了一些矩阵，对吧？」</p>
+      <p><strong>分享人</strong>：「对，他是能算出来，但是……这个论文做出的假设就是：我们所有的研究都基于这个——他只能拿到这个 $\bar{x}$、$\bar{u}$，剩下的比如说他就算能算出来，我们假设他算不出来。」</p>
+      <p>老师最后替他把话说圆了：「他假设他不去推断这些信息，他知道啥就是啥，他不去做推断，就根据得到的信息直接一步……那意思就是他得不出来。」</p>
+      <p><strong>这段对话的价值</strong>：它准确地指出了这篇论文的<strong>信任边界在哪</strong>。$\bar{Q}=P_{x}^{-\top}QP_{x}^{-1}$ 是一个合同变换（congruence），它保留了 $Q$ 的<strong>特征值</strong>——所以严格来说，云端从 $\bar{Q}$ 能读出的信息比「一个随机矩阵」要多。论文的做法是把这个可能性<strong>显式地排除在威胁模型之外</strong>（假设攻击者不做这种推断），而不是证明它做不到。这不是欺骗，而是把一个开放问题诚实地标注出来：<strong>「掩码能挡住不做推断的攻击者」，而不是「掩码能挡住任何攻击者」</strong>。第二讲的第 04 部分之所以要费那么大力气定义「基数无穷 + 直径无穷」，就是为了在这个假设之下，把「挡得住」变成一个可以量化、可以证明的命题。</p>
+    </div>
+
+    <h3>4.5 图 2：改动落在哪两个盒子里</h3>
+    <p>架构图（材料里的图 2）相对图 1 只多了两个盒子，都在 Plant 内部：</p>
+    <table>
+      <thead><tr><th>阶段</th><th>Plant → Cloud</th><th>Cloud → Plant</th></tr></thead>
+      <tbody>
+        <tr><td><strong>握手</strong></td><td>$\bar{f},\bar{g},\bar{Q},\bar{q},\bar{R},\bar{r},\bar{Q}_{f},\bar{q}_{f},\bar{\mathcal{X}},\bar{\mathcal{U}},\bar{\mathcal{X}}_{f}$（全部打过掩码）</td><td>—</td></tr>
+        <tr><td><strong>执行 · 上行</strong></td><td>Mapping 盒：$x(k) \mapsto \bar{x}(k) = P_{x}(x(k)+t_{x})$</td><td>—</td></tr>
+        <tr><td><strong>执行 · 云端</strong></td><td>—</td><td>求解 P-2，得到 $\bar{u}(k)$</td></tr>
+        <tr><td><strong>执行 · 下行</strong></td><td>Inverse Mapping 盒：$\bar{u}(k) \mapsto u(k) = P_{u}^{-1}\bar{u}(k)-t_{u}$</td><td>—</td></tr>
+      </tbody>
+    </table>
+    <p>两个盒子都在<strong>本地</strong>，这是安全性成立的前提：$(P,t)$ 只存在于 Plant 内部，从不上网。所以整个方案的安全边界可以一句话说清——<strong>只要本地不被攻破，云端就只有一个「另一个坐标下的问题」</strong>。这也顺带说明了它的适用场景：它防的是「云不可信」，不防「端被入侵」。</p>
+  </div>
+
+  <div id="sec5" class="section-card">
+    <h2>5. 掩码的定义，以及动态长成了什么样（slide 07 前段）</h2>
+    <p>这是核心推导页。分享人讲得很细，几乎是一步步跟着式子念的——因为这一步是整篇论文唯一「需要动手」的地方，其余都是它的推论。</p>
+
+    <h3>5.1 定义：先平移，再线性</h3>
+    <div class="formula-box">
+      $$\bar{x}(k) = P_{x}\,(x(k) + t_{x}), \qquad \bar{u}(k) = P_{u}\,(u(k) + t_{u})$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">仿射掩码的定义。$P_{x}\in\mathbb{R}^{n\times n}$、$P_{u}\in\mathbb{R}^{m\times m}$ 可逆，$t_{x}\in\mathbb{R}^{n}$、$t_{u}\in\mathbb{R}^{m}$ 任意。</p>
+    </div>
+    <p>把它拆成两步看更清楚：<strong>先平移</strong> $x \mapsto x+t_{x}$，<strong>再线性</strong> $\cdot \mapsto P_{x}(\cdot)$。分享人的原话是「我们知道是先平移，再做线性变换吧」——顺序不能反，因为 $P_{x}(x+t_{x})$ 和 $P_{x}x+t_{x}$ 是两个不同的仿射映射，参数含义也不同。</p>
+    <p>这个「两段式」结构是它有别于纯线性变换的地方。纯换基（$\bar{x}=P_{x}x$）只能改变<strong>方向与尺度</strong>；加上平移之后，连<strong>原点</strong>都能挪走。而隐私度量里那个「直径无穷」的结论，恰恰完全依赖 $t$ 这一项——第二讲会看到，$t$ 可以任意大，所以候选集里两点的差可以任意大。</p>
+
+    <h3>5.2 逆映射，以及两个参数的性质</h3>
+    <div class="formula-box">
+      $$x(k) = P_{x}^{-1}\bar{x}(k) - t_{x}, \qquad u(k) = P_{u}^{-1}\bar{u}(k) - t_{u}$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">逆映射。注意常数项的符号：$+t_{x}$ 过去，$-t_{x}$ 回来；且 $P^{-1}$ 作用在 $\bar{x}$ 上、$t$ 在括号外。</p>
+    </div>
+    <p>现场老师对这两个参数的性质问得很细，答案直接决定了后面能推出什么：</p>
+    <table>
+      <thead><tr><th>问题</th><th>回答</th><th>对推导的影响</th></tr></thead>
+      <tbody>
+        <tr><td>$P_{x}$、$P_{u}$ 是矩阵吗？</td><td>是</td><td>所以能做 $P^{-1}$、$P^{-\top}$，也能左右夹住 $Q$、$R$</td></tr>
+        <tr><td>为什么一定能求逆？</td><td>「要求它是可逆的」</td><td>可逆是设计约束，不是结论；后面所有「一一对应」都靠它</td></tr>
+        <tr><td>维度有要求吗？是方阵吗？</td><td>「方阵」</td><td>$P_{x}$ 是 $n\times n$、$P_{u}$ 是 $m\times m$，所以 $\bar{x}$ 与 $x$ 同维，$\bar{u}$ 与 $u$ 同维</td></tr>
+        <tr><td>$t_{x}$、$t_{u}$ 有要求吗？</td><td>「没有要求」</td><td>任意实数向量——这正是「直径无穷」的来源</td></tr>
+      </tbody>
+    </table>
+    <p>这四条要连起来看：<strong>$P$ 必须可逆（否则信息不可恢复），$t$ 完全自由（所以可以任意大）</strong>。一个负责「保证能算回来」，一个负责「保证猜不出来」。后面证明隐私时，全部的攻击面都集中在这个不对称上。</p>
+
+    <h3>5.3 代入动态：三步，中间那步最关键</h3>
+    <p>把 $x=P_{x}^{-1}\bar{x}-t_{x}$ 与 $u=P_{u}^{-1}\bar{u}-t_{u}$ 代进 $x(k+1)=f(x(k))+g(x(k))u(k)$，再整体乘上 $P_{x}$、加上 $t_{x}$：</p>
+    <div class="formula-box">
+      $$\begin{aligned}
+      \bar{x}(k+1) &= P_{x}\left( x(k+1) + t_{x} \right) = P_{x}\left( f(x) + g(x)u + t_{x} \right) \\
+      &= P_{x}\left( f(P_{x}^{-1}\bar{x} - t_{x}) + g(P_{x}^{-1}\bar{x} - t_{x})(P_{u}^{-1}\bar{u} - t_{u}) + t_{x} \right) \\
+      &= P_{x}\left( f(\cdot) - g(\cdot)\,t_{u} + t_{x} \right) + P_{x}\, g(\cdot)\, P_{u}^{-1}\, \bar{u}
+      \end{aligned}$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">三步推导：第一步只是按定义展开，第二步代入逆映射，第三步把含 $\bar{u}$ 的项单独提出来。</p>
+    </div>
+    <p>第三步是全部技巧所在。展开 $g(\cdot)(P_{u}^{-1}\bar{u}-t_{u})$ 会得到两项：一项含 $\bar{u}$（$g P_{u}^{-1}\bar{u}$），一项不含（$-g t_{u}$）。前者要留作「新的输入通道」，后者必须<strong>挪进新的漂移项</strong>——因为它在每一步都是常数（在当前状态下），而新动态的形式要求「不含 $\bar{u}$ 的部分」全部归给 $\bar{f}$。</p>
+
+    <h3>5.4 结果：$\bar{f}$ 与 $\bar{g}$</h3>
+    <div class="formula-box">
+      $$\bar{f}(\bar{x}) = P_{x}\left( f(x) - g(x)\,t_{u} + t_{x} \right), \qquad \bar{g}(\bar{x}) = P_{x}\, g(x)\, P_{u}^{-1}$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">掩码坐标下的动态。两处的 $x$ 都要读作 $x=P_{x}^{-1}\bar{x}-t_{x}$——它们是 $\bar{x}$ 的函数，只是写成了复合形式。</p>
+    </div>
+    <p>这两个式子值得逐项咀嚼，因为它们解释了「为什么非线性让这件事变难」：</p>
+    <table>
+      <thead><tr><th>项</th><th>形式</th><th>读法</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>$\bar{f}$ 里的 $P_{x}f(x)$</td>
+          <td>左乘 $P_{x}$</td>
+          <td>只是把 $f$ 的输出换到新坐标。线性情形下这一项就是 $P_{x}Ax=P_{x}AP_{x}^{-1}\bar{x}$，是一个干净的相似变换</td>
+        </tr>
+        <tr>
+          <td>$\bar{f}$ 里的 $-P_{x}g(x)t_{u}$</td>
+          <td>输入偏移经输入通道漏进漂移</td>
+          <td><strong>非线性特有的麻烦</strong>：$g$ 依赖状态，所以 $g(x)t_{u}$ 随状态变，不能并进一个常数。线性情形下它是 $-Bt_{u}$，一个常向量，可以被吸收</td>
+        </tr>
+        <tr>
+          <td>$\bar{f}$ 里的 $+P_{x}t_{x}$</td>
+          <td>状态偏移的像</td>
+          <td>保证「$x$ 的原点」映射到「$\bar{x}$ 的原点」，一致性的来源</td>
+        </tr>
+        <tr>
+          <td>$\bar{g}=P_{x}g(x)P_{u}^{-1}$</td>
+          <td>左右各夹一个矩阵</td>
+          <td>左边 $P_{x}$ 是新坐标，右边 $P_{u}^{-1}$ 是把 $\bar{u}$ 换回 $u$ 的尺度。这是标准的三明治形状，与线性情形的 $P_{x}BP_{u}^{-1}$ 完全同构</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>最后一行那个「三明治」很值得记住：<strong>$\bar{g}$ 的形式与线性情形一模一样</strong>，差别只在于 $g$ 现在是 $g(x)$ 而不是常数 $B$。换句话说，<strong>掩码对输入通道的作用是「换基」，对漂移项的作用是「换基 + 补偿平移」</strong>。这个不对称贯穿全篇。</p>
+
+    <div class="callout callout-intuition">
+      <h4>💡 一个类比：把地图换了，地标也得跟着重画</h4>
+      <p>想象你给朋友一张城市地图，但先做了两件事：把整个城市平移一段（$t$），再按某个比例和方向拉伸旋转（$P$）。朋友拿着这张图去找路——路网结构没变，所以他能走通（这就是「同解」）；但图上的坐标跟你手上的原图对不上，所以他说不出「这个路口在真实城市的哪个位置」（这就是「隐私」）。</p>
+      <p>这个类比能帮到哪一步：它解释了为什么「位移」比「旋转」更值钱——旋转只改方向，位移能让两个点在真实世界离得极远、在图上却挨得很近；后面「直径无穷」的结论就是把这个直觉写成 $\sup$。</p>
+      <p>它帮不到的地方：地图类比里「路」是离散的、有限的，而这里的 $f,g$ 是任意函数，掩码之后 $\bar{f}$ 可能长得完全不像 $f$。所以你没法靠「看图猜结构」——除非你知道 $P$（这正是假设 1 排除掉的东西）。</p>
+    </div>
+
+    <h3>5.5 一个一维算例，先把手指头弄脏</h3>
+    <p>抽象符号看多了会麻木，先用一维把整条链路走一遍。取 $n=m=1$、$f(x)=x$、$g(x)=1$（即 $x_{i+1}=x_{i}+u_{i}$），掩码参数 $P_{x}=2$、$t_{x}=3$、$P_{u}=4$、$t_{u}=-1$：</p>
+    <div class="formula-box">
+      $$\begin{aligned}
+      \bar{f}(\bar{x}) &= P_{x}\left( f(x) - g(x)t_{u} + t_{x} \right) = 2\left( x + 1 + 3 \right) = 2x + 8 \\
+      &= 2\left( \frac{\bar{x}-3}{2} \right) + 8 = \bar{x} + 2, \qquad \bar{g} = P_{x}\,g\,P_{u}^{-1} = \frac{2}{4} = 0.5
+      \end{aligned}$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">一维算例：掩码后的动态。原本「$x$ 原样传递 + $u$ 直接相加」，变成了「$\bar{x}$ 加一个固定漂移 $2$ + $0.5\bar{u}$」。</p>
+    </div>
+    <p>验证一下：若 $x_{0}=1$、$u_{0}=-0.9$，则 $x_{1}=0.1$，于是 $\bar{x}_{0}=2(1+3)=8$、$\bar{x}_{1}=2(0.1+3)=6.2$；而按新动态，$\bar{u}_{0}=4(-0.9-1)=-7.6$，$\bar{x}_{1}=8+2+0.5\times(-7.6)=10-3.8=6.2$ ✓。</p>
+    <p>这一小节先建立起「掩码确实能算出同样的轨迹」这个直觉。至于「算出来的解是不是最优的」——那是第 7 节 Lemma 1 的事。</p>
+  </div>
+
+  <div id="sec6" class="section-card">
+    <h2>6. 代价配平与约束集的像（slide 07 后段）</h2>
+    <p>动态改完了，代价也得跟着改。这一段的算术量不大，但有一个关键判断：<strong>哪些项必须保留、哪些项可以整块丢掉</strong>。判断对了，$\bar{Q},\bar{q},\bar{R},\bar{r},\bar{Q}_{f},\bar{q}_{f}$ 这六个系数就自然浮出来。</p>
+
+    <h3>6.1 二次项：展开、配平、认出系数</h3>
+    <p>把 $x=P_{x}^{-1}\bar{x}-t_{x}$ 代进 $x^{\top}Qx$，展开是三项（中间两项因标量转置相等而合并）：</p>
+    <div class="formula-box">
+      $$\begin{aligned}
+      x^{\top} Q x &= (P_{x}^{-1}\bar{x} - t_{x})^{\top} Q (P_{x}^{-1}\bar{x} - t_{x}) \\
+      &= \bar{x}^{\top} \underbrace{P_{x}^{-\top} Q P_{x}^{-1}}_{\bar{Q}} \bar{x} \; - \; 2\underbrace{(P_{x}^{-\top} Q t_{x})^{\top}}_{\text{交叉项系数}} \bar{x} \; + \; \underbrace{t_{x}^{\top} Q t_{x}}_{\text{常数}}
+      \end{aligned}$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">二次型在仿射变换下的展开。三块：新的二次项、一次项、纯常数。</p>
+    </div>
+    <p>这里的「配平」是一个纯粹的<strong>形式匹配</strong>过程：新的代价必须写成「二次项 + 一次项 + 常数」的标准形状，于是每一块自动对应一个系数。二次那块给出</p>
+    <div class="formula-box">
+      $$\bar{Q} = P_{x}^{-\top} Q P_{x}^{-1}$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">P-2 的状态权重矩阵。形状是合同变换（congruence）：左右各夹一个 $P_{x}^{-\top}$ 与 $P_{x}^{-1}$，所以 $\bar{Q}$ 一定对称。</p>
+    </div>
+
+    <h3>6.2 一次项：$q$ 的贡献被「交叉项」吃掉一半</h3>
+    <p>一次项 $q^{\top}x$ 单独展开只有两项：</p>
+    <div class="formula-box">
+      $$q^{\top} x = q^{\top} P_{x}^{-1} \bar{x} - q^{\top} t_{x}$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">一次项：一个含 $\bar{x}$ 的线性项，一个纯常数。</p>
+    </div>
+    <p>把「二次项里冒出来的交叉项」和「一次项里冒出来的线性项」合并，就得到 $\bar{q}$：</p>
+    <div class="formula-box">
+      $$\bar{q} = P_{x}^{-\top} q - 2 P_{x}^{-\top} Q t_{x}$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">P-2 的状态一次项系数。注意第二项来自上面那个交叉项，不是来自 $q$——它的大小由 $Q$ 与 $t_{x}$ 决定。</p>
+    </div>
+    <p>这一条最容易被记错，值得强调：<strong>交叉项是由 $Q$（二次项）产生的，却要算进 $q$（一次项）的账上</strong>。所以即使原问题里 $q=0$，掩码之后 $\bar{q}$ 一般也不为零——只要 $t_{x}\neq 0$ 且 $Q\neq 0$，就一定会冒出一个非零的一次项。这也解释了为什么 P-2 的模板里必须保留 $\bar{q}$ 这个位置：不是「顺便留着」，而是「一定会用到」。</p>
+
+    <h3>6.3 输入侧：完全同构的三条</h3>
+    <p>输入的二次项与一次项做同样的展开（用 $u=P_{u}^{-1}\bar{u}-t_{u}$），得到结构完全一样的结果：</p>
+    <div class="formula-box">
+      $$\bar{R} = P_{u}^{-\top} R P_{u}^{-1}, \qquad \bar{r} = P_{u}^{-\top} r - 2 P_{u}^{-\top} R t_{u}$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">输入侧的两个系数。把 $(P_{x},Q,q,t_{x})$ 换成 $(P_{u},R,r,t_{u})$ 就是全部差别。</p>
+    </div>
+    <p>终端项同理，因为它在形式上与状态二次项一致（只是权重换成 $Q_{f},q_{f}$）：</p>
+    <div class="formula-box">
+      $$\bar{Q}_{f} = P_{x}^{-\top} Q_{f} P_{x}^{-1}, \qquad \bar{q}_{f} = P_{x}^{-\top} q_{f} - 2 P_{x}^{-\top} Q_{f} t_{x}$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">终端权重的两个系数。注意它用的是 $P_{x}$（终端状态也是状态），不是 $P_{u}$。</p>
+    </div>
+    <p>把这六个式子摞在一起看，会看到一个很整齐的模式：<strong>凡是二次型，系数都是「三明治」；凡是一次项，系数都是「换基 + 一个由配对二次型产生的补偿」</strong>。记住这个模式，就不用背六个公式——只需要记住「哪个 $P$、哪个 $t$ 配对」。</p>
+
+    <h3>6.4 常数项：为什么可以整块丢掉</h3>
+    <p>展开之后会剩下三块纯常数：来自 $x^{\top}Qx$ 的 $t_{x}^{\top}Qt_{x}$、来自 $q^{\top}x$ 的 $-q^{\top}t_{x}$、来自 $u^{\top}Ru$ 的 $t_{u}^{\top}Rt_{u}$，再加上 $r$ 侧的那一块。它们的共同点是：</p>
+    <div class="callout callout-key">
+      <h4>🔑 常数不影响 argmin</h4>
+      <p>这些量只依赖 $(P_{x},t_{x},P_{u},t_{u})$ 与权重，<strong>与决策变量 $U_{k}$ 无关</strong>。所以对任意两个候选序列 $U, U'$，
+      $J_{N}(x,U)-J_{N}(x,U') = \bar{J}_{N}(\bar{x},\bar{U})-\bar{J}_{N}(\bar{x},\bar{U}')$——常数在相减时消掉了。</p>
+      <p>这在优化里是常识（加一个常数不改变 argmin），但在<strong>等价性证明</strong>里它是关键的一步：第 7 节的反证法要在不等式两边同时减掉同一个 $\varrho$，而这一步之所以合法，正是因为 $\varrho$ 与 $U$ 无关。如果常数里混进了任何依赖 $U$ 的东西，整个证明立刻垮掉。</p>
+    </div>
+    <p>所以严格地说，P-1 与 P-2 的代价并不是「相等」，而是<strong>相差一个与 $U$ 无关的常数</strong>：</p>
+    <div class="formula-box">
+      $$J_{N}(x(k), U_{k}) = \bar{J}_{N}(\bar{x}(k), \bar{U}_{k}) + \varrho$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">两个代价的关系（材料按论文式 (8) 的说法把常数记作 $\varrho$）。$\varrho$ 依赖 $(P,t)$ 与权重，不依赖 $U_{k}$——这一条是 Lemma 1 的全部燃料。</p>
+    </div>
+    <p>一维算例可以验证一下：取 $Q=4$、$q=1$、$R=1$、$r=0$，掩码仍是 $P_{x}=2,t_{x}=3,P_{u}=4,t_{u}=-1$，则 $\varrho = t_{x}^{2}Q - q t_{x} + t_{u}^{2}R = 9\times 4 - 3 + 1 = 34$。第 7 节末尾我们会在最优解上核对这个数。</p>
+
+    <h3>6.5 约束集的像</h3>
+    <p>约束不能像代价那样「配平」，因为 $\mathcal{X}$ 是一般集合，没有代数表达式可以代入。所以这里只能定义<strong>像集</strong>：</p>
+    <div class="formula-box">
+      $$\begin{aligned}
+      \bar{\mathcal{X}} &= \{\, P_{x}(x + t_{x}) \mid x \in \mathcal{X} \,\}, \\
+      \bar{\mathcal{U}} &= \{\, P_{u}(u + t_{u}) \mid u \in \mathcal{U} \,\}, \\
+      \bar{\mathcal{X}}_{f} &= \{\, P_{x}(x + t_{x}) \mid x \in \mathcal{X}_{f} \,\}
+      \end{aligned}$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">约束集的像。写法看起来平淡，但它是「一般集合」之下唯一诚实的写法。</p>
+    </div>
+    <p>这个写法是<strong>定义</strong>而不是<strong>推导</strong>，这一点要说清楚：它没有告诉你 $\bar{\mathcal{X}}$ 具体长什么样，只告诉你「它是 $\mathcal{X}$ 在仿射映射下的像」。对一般集合，你确实没法给出更具体的东西——一个多面体在一般可逆线性变换下仍是多面体（顶点映射过去即可），但一个任意集合（比如带曲边的、非凸的）映射过去就只能是「那个像」。这也正是第 2 节说的「线性仿射变换约束条件也受限」的另一面：<strong>方法本身对约束形状没有要求，但工程实现上你总得能对 $\bar{\mathcal{X}}$ 做成员判定</strong>。</p>
+    <p>好在这里有一个便利：约束的像与动态的像是<strong>同一个映射</strong>。因为 $\bar{x}=P_{x}(x+t_{x})$ 既是掩码定义，也是约束映射用的式子。所以只要实现一次 $P_{x},t_{x}$，状态约束、终端约束、动态三处就同时搞定。</p>
+
+    <div class="callout callout-note">
+      <h4>📝 读公式时的两个坑</h4>
+      <p><strong>坑 1：交叉项必须带 $\bar{x}$。</strong>展开式里那一项是「一次项」，量纲上是「标量 $\times$ 向量」。材料版面上把它速记成 $-2t_{x}^{\top}P_{x}^{-\top}Qt_{x}$（省掉了 $\bar{x}$），读的时候要自己补上——判断依据很简单：<strong>它带不带 $\bar{x}$，决定它进 $\bar{q}$ 还是进 $\varrho$</strong>。带，就进 $\bar{q}$；不带，就进常数。</p>
+      <p><strong>坑 2：$P^{-\top}$ 是「先转置再求逆」还是「先求逆再转置」？</strong>两者相等（$(P^{-1})^{\top}=(P^{\top})^{-1}$），所以随便。但不要把它写成 $P^{-1\top}$ 这种含糊形状——KaTeX 会把它解析成 $P^{-1}$ 乘 $\top$，结果是一个诡异的符号。规范写法是 <code>P_{x}^{-\top}</code>，即「先写 $^{-}$ 再写 $\top$」。</p>
+      <p><strong>坑 3：$\bar{Q}$ 对称但一般不保持特征向量。</strong>$\bar{Q}=P_{x}^{-\top}QP_{x}^{-1}$ 是合同变换，<strong>特征值</strong>保持不变（所以正定性保持不变），但<strong>特征向量</strong>会被拧过。第 4 节那段现场问答里，老师问「他其实可以推断出一些额外信息」，指的就是这一类不变量。</p>
+    </div>
+  </div>
+
+  <div id="sec7" class="section-card">
+    <h2>7. Lemma 1：最优解一一对应（slide 09）</h2>
+    <p>推导做完了，现在要回答那个致命的问题：<strong>云端解出来的是 P-2 的最优解，凭什么它就是 P-1 的最优解？</strong>如果这一步不成立，前面所有变换都只是把一个能用的控制器换成了一个不能用的控制器。</p>
+
+    <h3>7.1 引理陈述</h3>
+    <div class="callout callout-key">
+      <h4>🔑 Lemma 1</h4>
+      <p>在仿射变换机制下，优化问题 P-2 与 P-1 等价。即若 $\bar{U}^{*}_{k}=[\bar{u}^{*}_{0|k},\ldots,\bar{u}^{*}_{N-1|k}]^{\top}$ 是 P-2 的局部（全局）极小值点，则经逆映射变换得到的控制</p>
+      <p>$$U^{*}_{k} = \left[ (P_{u}^{-1}\bar{u}^{*}_{0|k} - t_{u})^{\top}, \ldots, (P_{u}^{-1}\bar{u}^{*}_{N-1|k} - t_{u})^{\top} \right]^{\top}$$</p>
+      <p>是 P-1 的局部（全局）极小值点。</p>
+    </div>
+    <p>注意引理的措辞：<strong>「局部（全局）极小值点」</strong>两个括号并列。这不是随手写的——它意味着结论对两种极小性同时成立，而证明要对两种分别处理（局部性靠「邻域一一对应」，全局性靠「整个可行域一一对应」）。对非线性 MPC 来说这一点尤其重要：P-1 一般是非凸的，有多个局部极小，<strong>你永远不能指望「找到最优解」，只能指望「找到同一个局部解」</strong>。而引理保证的恰恰是后者——它没说「P-2 更好解」，只说「P-2 的任何一个极小点都对应 P-1 的一个极小点，反之亦然」。</p>
+    <p>还有一层：引理说的是<strong>双向</strong>的。分享人在证明里只写了「$\bar{U}^{*}$ 是 P-2 极小 $\Rightarrow$ $U^{*}$ 是 P-1 极小」这一个方向，但由 $P_{u}$ 可逆可知映射是双射，所以反方向是同一句话反过来读。工程上这一点很重要：Plant 逆变换得到 $U^{*}$ 之后，不需要再验证它是不是 P-1 的解——引理已经保证了。</p>
+
+    <h3>7.2 证明：三步反证</h3>
+    <p>材料里的证明骨架是标准的反证法，分享人讲的时候也是顺着这个顺序：</p>
+    <ol>
+      <li><strong>假设相反。</strong>设 $\bar{U}^{*}_{k}$ 是 P-2 的极小点，但 $U^{*}_{k}$ 不是 P-1 的极小点。</li>
+      <li><strong>造一个更优的。</strong>那么存在另一个可行序列 $U^{**}_{k}$，使得
+        $$J_{N}(x(k), U^{**}_{k}) < J_{N}(x(k), U^{*}_{k})$$</li>
+      <li><strong>搬到掩码坐标。</strong>把 $U^{**}_{k}$ 映射过去得 $\bar{U}^{**}_{k}$，并在两边同时减掉常数 $\varrho$，于是
+        $$\bar{J}_{N}(\bar{x}(k), \bar{U}^{**}_{k}) < \bar{J}_{N}(\bar{x}(k), \bar{U}^{*}_{k})$$</li>
+    </ol>
+    <p>这与「$\bar{U}^{*}_{k}$ 是 P-2 的极小点」矛盾。证毕。</p>
+
+    <h3>7.3 三步里各自藏着什么</h3>
+    <table>
+      <thead><tr><th>步骤</th><th>看起来在做什么</th><th>实际依赖什么</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>① 假设相反</td>
+          <td>标准的反证开场</td>
+          <td>依赖<strong>排中律</strong>：要么是极小点，要么不是。这一步没有技术含量，但它决定了后面必须造出一个「严格更优」的对象</td>
+        </tr>
+        <tr>
+          <td>② 造更优序列</td>
+          <td>「不是极小」的定义直接给出</td>
+          <td>依赖<strong>可行域非空</strong>且 $U^{**}$ <strong>可行</strong>。若 P-1 的可行域是空的，「不是极小」就没有对象可造——这时引理是空真（vacuously true），但工程上毫无意义</td>
+        </tr>
+        <tr>
+          <td>③ 映射 + 减常数</td>
+          <td>把不等式搬个坐标</td>
+          <td>依赖<strong>两件独立的事</strong>：<br>(a) 映射保持可行性——$U^{**}$ 可行 $\Rightarrow$ $\bar{U}^{**}$ 对 P-2 可行（靠 $\bar{\mathcal{U}}$ 与 $\bar{\mathcal{U}}_{f}$ 的定义）；<br>(b) 代价只差常数——靠 6.4 节那个 $\varrho$</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>第 ③ 步是唯一有「内容」的一步，而它恰好由前面两节准备好：<strong>可行性由约束的像保证，代价关系由配平保证</strong>。所以这个证明短得不像话，但短得有理——所有工作都在前面做完了，引理只是把两块拼图合上。</p>
+
+    <h3>7.4 局部性是怎么保住的</h3>
+    <p>「局部极小」比「全局极小」多一层要求：不只是函数值，连<strong>邻域</strong>也要对应过去。这一步靠的是仿射映射的同胚性：$x \mapsto P_{x}(x+t_{x})$ 是 $\mathbb{R}^{n}$ 到自身的连续双射，逆也连续，所以它把「$U^{*}$ 的一个邻域」映成「$\bar{U}^{*}$ 的一个邻域」，反之亦然。于是「在某个邻域内没有更优的点」这件事在两边同时成立或同时不成立。</p>
+    <p>这一步在数学上是免费的（可逆仿射映射自动是同胚），但在工程上不是：<strong>它保证了「在 P-2 里局部收敛」等价于「在 P-1 里局部收敛」</strong>。也就是说，如果云端用一个局部优化器，收敛到一个局部极小，Plant 拿到的也是 P-1 的一个局部极小——不会出现「云端收敛了、但对应回去是个鞍点」这种灾难。这对非凸 MPC 是必需的性质，因为非凸问题里局部极小与鞍点的区别，直接决定闭环会不会抖。</p>
+
+    <h3>7.5 一维算例收口：把数字对上</h3>
+    <p>回到第 5、6 节的算例。原问题：$x_{0}=1$、$x_{1}=x_{0}+u$、$J=4x_{1}^{2}+x_{1}+u^{2}$。直接求导：$J(u)=4(1+u)^{2}+(1+u)+u^{2}=5u^{2}+9u+5$，极小点 $u^{*}=-0.9$，$J^{*}=0.95$。</p>
+    <p>掩码后：$\bar{Q}=1$、$\bar{q}=-11.5$、$\bar{R}=0.0625$、$\bar{r}=0.5$、$\bar{x}_{0}=8$、$\bar{f}(\bar{x})=\bar{x}+2$、$\bar{g}=0.5$。于是</p>
+    <div class="formula-box">
+      $$\bar{J}(\bar{u}) = 1\cdot(10+0.5\bar{u})^{2} - 11.5\cdot(10+0.5\bar{u}) + 0.0625\bar{u}^{2} + 0.5\bar{u}$$
+      <p style="text-align:center;font-size:0.85rem;color:var(--text-secondary);margin-top:6px">把 $\bar{x}_{1}=\bar{x}_{0}+2+0.5\bar{u}=10+0.5\bar{u}$ 代进去之后，P-2 的代价变成一个关于 $\bar{u}$ 的二次函数。</p>
+    </div>
+    <p>展开：$\bar{J}(\bar{u}) = 1\cdot(100+10\bar{u}+0.25\bar{u}^{2}) - 115 - 5.75\bar{u} + 0.0625\bar{u}^{2} + 0.5\bar{u} = 0.3125\bar{u}^{2} + 4.75\bar{u} - 15$。极小点 $\bar{u}^{*}=-4.75/(2\times 0.3125)=-7.6$，$\bar{J}^{*}=-33.05$。</p>
+    <p>核对三件事：</p>
+    <ul>
+      <li><strong>逆映射对不对</strong>：$u^{*}=P_{u}^{-1}\bar{u}^{*}-t_{u}=-7.6/4+1=-0.9$ ✓，与直接求解一致。</li>
+      <li><strong>常数对不对</strong>：$J^{*}-\bar{J}^{*}=0.95-(-33.05)=34$，与 6.4 节算出的 $\varrho=34$ 一致 ✓。</li>
+      <li><strong>状态对不对</strong>：$\bar{x}^{*}_{1}=10+0.5\times(-7.6)=6.2$，而 $2(x^{*}_{1}+3)=2(0.1+3)=6.2$ ✓。</li>
+    </ul>
+    <p>这就是 Lemma 1 在最简单情形下的全部内容：<strong>同一个解，换了个坐标，代价差一个常数</strong>。一维如此，$n$ 维也如此——维数只改变矩阵的形状，不改变这套逻辑。</p>
+
+    <div class="callout callout-note">
+      <h4>📝 Lemma 1 证明了什么，没证明什么</h4>
+      <p><strong>证明了</strong>：P-2 的极小点与原问题的极小点一一对应，局部性和全局性都保持。所以「云端解 P-2、Plant 逆变换」这套流程算出来的，就是原问题该给的控制量——<strong>性能上零损失</strong>。</p>
+      <p><strong>没证明</strong>：攻击者猜不出明文。等价性是关于「解」的性质，隐私是关于「信息」的性质，两者完全不同。一个极端的反例：如果 $P_{x}=I$、$t_{x}=0$，等价性照样成立（掩码就是恒等映射），但隐私为零。</p>
+      <p>这就是为什么第二讲必须单独用一整节去定义隐私度量，还要用「基数无穷 + 直径无穷」两条去证明它。等价性是<strong>必要不充分</strong>——没有它方案不成立，有它方案也不一定安全。</p>
+    </div>
+  </div>
+
+  <div id="sec8" class="section-card">
+    <h2>8. 本讲收口：三件事已经就位，还差一件</h2>
+    <p>把 slide 01–09 连起来看，这一讲其实只在做一件事：<strong>把「云端替你算 MPC」这个动作，从「把数据交出去」改写成「把另一个坐标下的数据交出去」</strong>。改写完之后，手上有四个对象：</p>
+    <table>
+      <thead><tr><th>对象</th><th>是什么</th><th>由谁掌握</th><th>本讲建立它的方式</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>威胁模型</strong></td>
+          <td>攻击者 A（被动窃听、长期攒样本）与攻击者 B（诚实但好奇、看得到一切中间量）</td>
+          <td>—（定义出来的）</td>
+          <td>第 3 节：两条泄露线 + 图 1 的走线</td>
+        </tr>
+        <tr>
+          <td><strong>掩码</strong></td>
+          <td>$\bar{x}=P_{x}(x+t_{x})$、$\bar{u}=P_{u}(u+t_{u})$，以及它诱导出的 $\bar{f},\bar{g},\bar{Q},\bar{q},\bar{R},\bar{r}$ 与 $\bar{\mathcal{X}},\bar{\mathcal{U}},\bar{\mathcal{X}}_{f}$</td>
+          <td>只在 Plant 内（$(P,t)$ 不上网）</td>
+          <td>第 5–6 节：逐步代入 + 配平</td>
+        </tr>
+        <tr>
+          <td><strong>等价性</strong></td>
+          <td>P-2 与 P-1 的极小点一一对应，局部与全局都保持</td>
+          <td>公开的数学事实</td>
+          <td>第 7 节：反证法 + 常数 $\varrho$</td>
+        </tr>
+        <tr>
+          <td><strong>隐私度量</strong></td>
+          <td>候选集 $\Delta_{\bar{\Omega}}$ 的基数无穷、直径无穷</td>
+          <td>—（待建立）</td>
+          <td><strong>第二讲</strong></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <p>前三件已经咬合在一起，形成一条完整的工程链路：<strong>Plant 掩码 → 云端解 P-2 → Plant 逆变换 → 执行</strong>。这条链路在数学上是闭合的：可行性有约束的像保证，最优性有 Lemma 1 保证，常数项有「与 $U$ 无关」保证。分享人在讲仿真时也是这么总结的——「我这个逆变换之后，它这个轨迹是重合的，然后又跟这个掩码……是差得比较明显的，所以就表明了我这个等价性和隐私性。」</p>
+
+    <h3>8.1 一句话记住这一讲</h3>
+    <div class="callout callout-key">
+      <h4>🔑 掩码的三条命</h4>
+      <p><strong>① 可逆</strong>（$P$ 方阵可逆）——保证「能算回来」，这是等价性的前提；<br>
+      <strong>② 可大</strong>（$t$ 任意）——保证「猜不出来」，这是隐私性的前提；<br>
+      <strong>③ 保形式</strong>（代价仍是二次 + 一次 + 常数，约束仍是同类型的集合）——保证「云端不用改求解器」，这是工程可行性的前提。</p>
+      <p>三条缺一不可。少了 ①，Plant 拿不回控制量；少了 ②，Privacy 为零（$t=0$ 时就是纯换基）；少了 ③，云端就得为这个奇形怪状的问题专门写求解器，方案立刻失去实用价值。<strong>而这三条其实是同一个仿射结构的三张脸</strong>——这也是为什么作者只用了一个「仿射掩码」就把三件事一起办了。</p>
+    </div>
+
+    <h3>8.2 一个必须带走的判断</h3>
+    <p>这一讲最容易被误读的地方，是把「掩码」当成「加密」。它们的差别不是强度，而是<strong>失败模式</strong>：加密如果被破，明文直接暴露；掩码如果被破（比如 $P$ 泄露，或攻击者按 4.4 节那种方式做推断），暴露的是<strong>整个历史轨迹加上整个模型</strong>。所以掩码的安全性完全押在一个假设上，而这个假设是可以被质疑的——现场老师两次追问到这一点，分享人也诚实地回答「他是能算出来，但我们假设他算不出来」。</p>
+    <p>这不是缺陷，是<strong>适用范围</strong>。把它当成「密码学级别的隐私」来用会出事；把它当成「让云端在不知情的状态下把活干对」的工程手段，它非常漂亮。第二讲会用「基数无穷 + 直径无穷」把这个适用范围画得更精确——那时你会看到，这篇论文的贡献不在于「证明了安全」，而在于<strong>把「安全」变成了一个可以写下来的集合性质</strong>。</p>
+
+    <h3>8.3 下一讲接在哪里</h3>
+    <p>第二讲从 slide 10 开始，接的正是上面表格里空着的那一格：</p>
+    <ul>
+      <li><strong>隐私度量</strong>：给定 $\bar{x}_{[0,\kappa]},\bar{u}_{[0,\kappa]}$，反推 $(x,u)$ 的候选集 $\Delta_{\bar{\Omega}}$ 是什么；为什么「基数无穷」（第 11–12 页）与「直径无穷」（第 14 页）两条要同时满足。</li>
+      <li><strong>输出反馈</strong>：当状态不可测、只有 $y=Cx$ 可测时，掩码要连观测器一起改（$\bar{H}=P_{x}HP_{y}^{-1}$），Theorem 2 说的是「输出、状态、输入三者同时 $\infty$-多样」。</li>
+      <li><strong>仿真验证</strong>：四旋翼、12 维状态、4 个输入、采样 0.1 s；三种方法的累积代价与平均计算时间对比（Method 1 约 70 ms，本文约 0.05 ms）。</li>
+    </ul>
+    <p>现在你已经有了读那一讲的全部工具：知道 $\bar{Q}$ 为什么长那样，知道 $\varrho$ 为什么可以丢，知道「候选集」是在哪个空间里取的。剩下的就是把「有多安全」这句话变成一个上确界。</p>
+  </div>
+
+  <div id="quiz" class="section-card exercise-box">
+    <h2>📝 练习与自测</h2>
+
+    <div class="exercise">
+      <h4>练习1（概念）：两类攻击者，两种能力</h4>
+      <p>(a) 用一张两行的对照说清攻击者 A（外部窃听者）与攻击者 B（诚实但好奇的云）各自「有什么优势、缺什么」。为什么说它们的知识结构是<strong>互补</strong>的？(b) 现场有位老师提出「云端可以传给你错的数据」。这件事本文的威胁模型管不管？如果不管，它属于哪一类问题、通常用什么工具处理？(c) 假设 $P_{x},P_{u},t_{x},t_{u}$ 被攻击者拿到了。此时本文的隐私保证还剩多少？请从「掩码」与「加密」的区别回答。</p>
+      <details class="exercise-answer">
+        <summary>点击查看答案</summary>
+        <p><strong>(a)</strong> 攻击者 A 的优势是<strong>时间</strong>（可以长期监听、攒足够多的样本再做统计反推），缺的是<strong>模型</strong>（不知道 $f,g$、不知道权重与约束）。攻击者 B 的优势是<strong>全知</strong>（模型、代价、约束、每一步的状态与解全看得到），缺的是<strong>时间上的自由度</strong>（它只在协议允许的范围内收数据，不能去信道里另外抓）。所以一个有时间没模型、一个有模型没时间——要同时挡住两者，方案必须让「攒样本」和「看模型」都不足以定位明文，这正是假设 1 在做的事。</p>
+        <p><strong>(b)</strong> 不管。本文的威胁模型是 <strong>honest-but-curious</strong>：云端按协议执行，只是偷看。传错数据是<strong>完整性</strong>（integrity）问题，与机密性（confidentiality）是两套问题。处理完整性的标准工具是签名/消息认证码、冗余校验、可验证计算、多副本交叉验证，或者在控制层做异常检测与鲁棒化。老师后面那句「你买的是服务，服务不好我就换一家」也点到了经济学层面的兜底——但那是合同约束，不是密码学保证。</p>
+        <p><strong>(c)</strong> 几乎不剩。掩码的安全性完全押在「$(P,t)$ 未知」上：一旦 $(P,t)$ 泄露，$x=P_{x}^{-1}\bar{x}-t_{x}$ 一步就把所有历史轨迹还原出来，模型也可以由 $\bar{f},\bar{g}$ 反解回去。这与加密有本质差别——加密的密钥泄露也是灾难，但加密的设计目标是「即使攻击者知道算法、拥有无限算力也解不开」；掩码的设计目标只是「在参数保密的前提下解不唯一」。<strong>所以掩码不能替代加密，它只在「云是好奇的但不是全能的」这个前提下有用。</strong></p>
+      </details>
+    </div>
+
+    <div class="exercise">
+      <h4>练习2（数值）：把一维掩码从头算到尾</h4>
+      <p>设 $n=m=1$，$x_{0}=1$，动态 $x_{1}=x_{0}+u_{0}$（即 $f(x)=x$、$g(x)=1$），代价 $J=Qx_{1}^{2}+qx_{1}+Ru_{0}^{2}+ru_{0}$，取 $Q=4$、$q=1$、$R=1$、$r=0$。掩码参数 $P_{x}=2$、$t_{x}=3$、$P_{u}=4$、$t_{u}=-1$。</p>
+      <p>(a) 直接对 $u_{0}$ 求极小，给出 $u^{*}$ 与 $J^{*}$。<br>
+      (b) 算出 $\bar{Q},\bar{q},\bar{R},\bar{r}$ 与 $\bar{x}_{0}$、$\bar{f}(\bar{x})$、$\bar{g}$。<br>
+      (c) 解 P-2 得 $\bar{u}^{*}$ 与 $\bar{J}^{*}$，并用逆映射还原 $u$，看是否与 (a) 一致。<br>
+      (d) 验证 $J^{*}-\bar{J}^{*}$ 是否等于 $t_{x}^{2}Q-q t_{x}+t_{u}^{2}R$。</p>
+      <details class="exercise-answer">
+        <summary>点击查看答案</summary>
+        <p><strong>(a)</strong> 代入 $x_{1}=1+u$：$J(u)=4(1+u)^{2}+(1+u)+u^{2}=5u^{2}+9u+5$。求导 $10u+9=0$ 得 $u^{*}=-0.9$，$J^{*}=5(0.81)+9(-0.9)+5=4.05-8.1+5=0.95$。</p>
+        <p><strong>(b)</strong> 逐个套公式（注意 $P^{-\top}$ 在一维就是 $1/P$）：
+        $\bar{Q}=Q/P_{x}^{2}=4/4=1$；
+        $\bar{q}=q/P_{x}-2Qt_{x}/P_{x}=1/2-2\times 4\times 3/2=0.5-12=-11.5$；
+        $\bar{R}=R/P_{u}^{2}=1/16=0.0625$；
+        $\bar{r}=r/P_{u}-2Rt_{u}/P_{u}=0-2\times 1\times(-1)/4=+0.5$；
+        $\bar{x}_{0}=2(1+3)=8$；
+        $\bar{f}(\bar{x})=2(x+1+3)=2x+8=\bar{x}+2$（用 $x=\bar{x}/2-3$ 代回）；
+        $\bar{g}=P_{x}gP_{u}^{-1}=2/4=0.5$。</p>
+        <p><strong>(c)</strong> $\bar{x}_{1}=\bar{x}_{0}+2+0.5\bar{u}=10+0.5\bar{u}$，于是
+        $\bar{J}(\bar{u})=1\cdot(10+0.5\bar{u})^{2}-11.5(10+0.5\bar{u})+0.0625\bar{u}^{2}+0.5\bar{u}$
+        $=(100+10\bar{u}+0.25\bar{u}^{2})-(115+5.75\bar{u})+0.0625\bar{u}^{2}+0.5\bar{u}$
+        $=0.3125\bar{u}^{2}+4.75\bar{u}-15$。
+        极小点 $\bar{u}^{*}=-4.75/0.625=-7.6$，$\bar{J}^{*}=0.3125(57.76)+4.75(-7.6)-15=18.05-36.1-15=-33.05$。
+        逆映射：$u^{*}=\bar{u}^{*}/P_{u}-t_{u}=-7.6/4+1=-1.9+1=-0.9$ ✓，与 (a) 完全一致。</p>
+        <p><strong>(d)</strong> $J^{*}-\bar{J}^{*}=0.95-(-33.05)=34$。而 $t_{x}^{2}Q-q t_{x}+t_{u}^{2}R=9\times 4-1\times 3+1\times 1=36-3+1=34$ ✓。（$r$ 那一项因为 $r=0$ 没有贡献；若 $r\neq 0$，还要补 $-r t_{u}$。）</p>
+        <p><strong>要点</strong>：这四步正好是 Lemma 1 的一次数值验证——<strong>解对应、代价差常数</strong>。如果 (d) 对不上，一定是 $\bar{q}$ 或 $\bar{r}$ 的符号/系数算错了。</p>
+      </details>
+    </div>
+
+    <div class="exercise">
+      <h4>练习3（推导）：$\bar{f}$ 里为什么会出现 $-g(x)t_{u}$</h4>
+      <p>(a) 从 $\bar{x}(k+1)=P_{x}(x(k+1)+t_{x})$ 与 $x(k+1)=f(x)+g(x)u$ 出发，自己推一遍，说明 $-g(x)t_{u}$ 是从哪一项里冒出来的。(b) 如果 $g(x)\equiv B$ 是常数矩阵（线性系统），这一项会变成什么？它还能不能被吸收进某个常数里？(c) 这一步说明了掩码对「输入通道」和「漂移项」的作用有何不同？用一句话概括。</p>
+      <details class="exercise-answer">
+        <summary>点击查看答案</summary>
+        <p><strong>(a)</strong> 把 $u=P_{u}^{-1}\bar{u}-t_{u}$ 代进 $g(x)u$，展开成两项：$g(x)P_{u}^{-1}\bar{u}$（含新的输入 $\bar{u}$）与 $-g(x)t_{u}$（不含 $\bar{u}$）。新动态要求写成 $\bar{f}(\bar{x})+\bar{g}(\bar{x})\bar{u}$ 的形式——「不含 $\bar{u}$ 的部分」全部归 $\bar{f}$，所以 $-g(x)t_{u}$ 必须挪进 $\bar{f}$。整条链是：
+        $\bar{x}(k+1)=P_{x}(f+g(P_{u}^{-1}\bar{u}-t_{u})+t_{x})=P_{x}(f-gt_{u}+t_{x})+P_{x}gP_{u}^{-1}\bar{u}$。</p>
+        <p><strong>(b)</strong> 变成 $-Bt_{u}$，一个<strong>常向量</strong>，与状态无关。此时 $\bar{f}(\bar{x})=P_{x}f(x)-P_{x}Bt_{u}+P_{x}t_{x}$，后两项可以并成一个常向量 $P_{x}(t_{x}-Bt_{u})$——换句话说，<strong>它可以被吸收进「漂移偏置」里，不需要随状态重算</strong>。这就是第 2 节说的「线性情形下这一步看不出来问题」：$B$ 是常数，所以补偿也是常数。</p>
+        <p><strong>(c)</strong> 一句话：<strong>掩码对输入通道只做「换基」（$P_{x}gP_{u}^{-1}$ 的三明治），对漂移项却要做「换基 + 补偿平移」（多出 $-g(x)t_{u}$ 与 $+t_{x}$ 两项）；而只要 $g$ 依赖状态，这个补偿就随状态变，无法并成常数。</strong>这也解释了为什么本文必须对 $f,g$ 不加任何结构假设——一旦假设 $g$ 是常数，问题就退化成第 2 节那条「只覆盖线性系统」的路。</p>
+      </details>
+    </div>
+
+    <div class="exercise">
+      <h4>练习4（推理）：Lemma 1 的反证法，哪一步最脆弱</h4>
+      <p>(a) 按「假设相反 → 造更优序列 → 搬到掩码坐标」三步复述证明，并指出每一步分别依赖什么前提。(b) 证明里「两边同时减掉 $\varrho$」这一步，为什么必须要求 $\varrho$ 与 $U_{k}$ 无关？如果 $\varrho$ 里混进了依赖 $U_{k}$ 的项，会出什么问题？(c) 引理写的是「局部（全局）极小值点」。为什么「局部」这两个字对非线性 MPC 特别重要？</p>
+      <details class="exercise-answer">
+        <summary>点击查看答案</summary>
+        <p><strong>(a)</strong> ① 设 $\bar{U}^{*}$ 是 P-2 的极小点但 $U^{*}$ 不是 P-1 的极小点——依赖<strong>排中律</strong>与「极小点」的定义；② 于是存在可行 $U^{**}$ 使 $J_{N}(x,U^{**})<J_{N}(x,U^{*})$——依赖<strong>可行域非空</strong>且 $U^{**}$ 可行；③ 把 $U^{**}$ 映射为 $\bar{U}^{**}$，两边减 $\varrho$，得 $\bar{J}_{N}(\bar{x},\bar{U}^{**})<\bar{J}_{N}(\bar{x},\bar{U}^{*})$——依赖两件事：<strong>映射保持可行性</strong>（约束的像）与<strong>代价只差常数</strong>（配平的结果）。这与「$\bar{U}^{*}$ 是 P-2 极小点」矛盾，证毕。</p>
+        <p><strong>(b)</strong> 因为只有在 $\varrho$ 与 $U_{k}$ 无关时，「$J_{N}(x,U)=\bar{J}_{N}(\bar{x},\bar{U})+\varrho$」才能对<strong>所有</strong>候选序列用同一个 $\varrho$。若 $\varrho$ 依赖 $U_{k}$，那么比较两个序列时两边减掉的就不是同一个数，不等式方向可能改变，第 ③ 步推不出矛盾。这也是为什么 6.4 节要专门强调「常数项只依赖 $(P,t)$ 与权重」——那一句话是证明的地基，不是附带说明。</p>
+        <p><strong>(c)</strong> 因为 P-1 一般<strong>非凸</strong>，存在多个局部极小。你无法指望云端「找到全局最优」，只能指望它「找到一个局部最优」。而闭环控制真正需要的是：<strong>云端收敛到一个局部极小 $\Rightarrow$ Plant 拿到的也是原问题的一个局部极小</strong>，而不是一个鞍点或一个下降方向上的中间点。引理之所以把「局部」写进括号里，就是在承诺这件事；它靠的是可逆仿射映射是<strong>同胚</strong>——邻域一一对应，所以「邻域内没有更优点」这个性质在两边同时成立。</p>
+      </details>
+    </div>
+
+    <div class="exercise">
+      <h4>练习5（判断）：假设 1 该不该被当成「已解决」</h4>
+      <p>(a) 现场老师指出「云端其实可以推断出一些额外信息，因为 $\bar{Q},\bar{R}$ 都是 $Q,R$ 乘上一些矩阵」。这句话具体指什么数学事实？(b) 分享人的回答是「我们假设他算不出来」。请评价这个回答：它是回避问题，还是诚实地划定了边界？(c) 如果让你来补强这个假设，你会往哪个方向做？给出至少一条具体的、与本讲内容相关的思路。</p>
+      <details class="exercise-answer">
+        <summary>点击查看答案</summary>
+        <p><strong>(a)</strong> 指 $\bar{Q}=P_{x}^{-\top}QP_{x}^{-1}$ 是<strong>合同变换</strong>（congruence）。合同变换保持<strong>特征值的符号</strong>（由 Sylvester 惯性定律），在 $Q$ 对称正定的情形下还保持正定性；对 $Q_{f}$、$R$ 同理。所以云端虽然不知道 $Q$ 本身，但从 $\bar{Q}$ 能读出「这个系统在哪些方向上被重罚」的<strong>相对结构</strong>——比如条件数、特征值的量级分布。这是真实的信息泄露，不是空谈。</p>
+        <p><strong>(b)</strong> 是<strong>诚实地划定边界</strong>，不是回避。理由有三：① 他把假设说出来了，而且是在被追问两次之后仍然明说「我们假设他算不出来」，没有假装已经解决；② 论文本身把假设 1 写成显式条款，读者可以自己判断适用性；③ 在隐私研究里，「攻击者模型」本来就必须写死——不写死就无法证明任何东西。真正不诚实的是把这种方案宣传成「密码学级安全」，而分享人和老师都没有这么说。</p>
+        <p><strong>(c)</strong> 几条可行方向（任一即可）：<br>
+        <strong>① 让 $P$ 每次通信都换</strong>（one-time mask）：每次传输用新的 $(P,t)$，这样即使攻击者从单次 $\bar{Q}$ 推出了某些不变量，也拼不出跨时间的关联。代价是握手阶段要反复传参数，且要保证每次的 $\bar{Q}$ 都自洽。<br>
+        <strong>② 只掩码、不掩模型</strong>：把 $Q,R$ 这些「结构性参数」留在本地，云端只负责在给定数值下做数值优化（例如把问题变成一个需要本地回传梯度的分布式优化），从根上不泄露权重。<br>
+        <strong>③ 引入噪声做「掩码 + 差分隐私」的复合</strong>：在掩码之上再叠加受控噪声，让 $\bar{Q}$ 的不变量也被扰动；但要小心第 2 节说的「噪声破坏约束」——可以用 $\varepsilon$-约束松弛或把噪声限制在零空间里。<br>
+        <strong>④ 换更强的代数结构</strong>：把合同变换换成保结构更少的变换（比如非线性可逆映射），代价是等价性证明会难得多——这正是本文选择仿射的原因，也是它可以被后续工作推进的方向。</p>
+      </details>
+    </div>
+
+  </div>
+
+  <div class="nav-links">
+    <a href="0052-北理工分享-运动学智能跨机器人技能迁移-2.html" class="prev">← 一次示教，多机执行(2/2)：关节空间动力系统与认证执行</a>
+    <a href="0054-组内分享-钱李翔-云端MPC隐私保护-2.html" class="next">隐私保护云端 MPC(2/2)：隐私度量、输出反馈与四旋翼验证 →</a>
+    <a href="../index.html" class="home-link" style="text-align:center;display:block;margin-top:8px">🏠 返回课程馆</a>
+  </div>
+
+  <div class="foot-note">
+    <p>施老师大课堂 · 研讨会系列 37 · 组内分享（2026-11-28）· 主讲：钱李翔</p>
+    <p style="font-size:0.8rem;color:var(--text-secondary);margin-top:4px">内容来源：视频转写（Qwen3-ASR，394 条，前 12.5 分钟为等待时间）+ PPT 版面文字（slide 01–07、09，中文自制 19 页）+ 论文：Privacy-preserving nonlinear cloud-based model predictive control via affine masking（Automatica 171 (2025) 111939，Zhang / Li / Wang / Li）。slide 08 未抽到，正文未作推测。</p>
+  </div>
+</div>
+<script src="assets/shiclass.js"></script>
+<script src="../shared/lesson-tools.js"></script>
+</body>
+</html>

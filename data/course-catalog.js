@@ -260,6 +260,26 @@ window.SHICLASS_DATA = {
       description: "第 0049-0050 课。黄辖分享 IEEE RA-L 2025 论文 Lost & Found：用 Aria 眼镜的第一视角观测跟踪 3D 动态场景图里的物体变化——Mask3D 实例分割 + Spot-Compose 抽屉检测建图，手物接触 + 8+8 帧前瞻窗口判定交互起止（式 1），CoTracker2 + RANSAC-PnP 解旋转、手锚解平移（式 2-4），96 段真机录制上 6.02 cm / 7.79°，6.95 FPS。",
       quickOpen: "lessons/0049-组内分享-黄辖-动态场景图变化跟踪-1.html",
       meta: ["2 节课", "~75 分钟", "动态场景图 / 手物交互 / 位姿跟踪"]
+    },
+    {
+      id: "shares-36",
+      groupId: "seminars",
+      kind: "分享",
+      title: "北理工分享（系列 36）——一次示教，多机执行",
+      subtitle: "系列 36",
+      description: "第 0051-0052 课。北理工分享 IEEE T-RO 工作 Demonstrate once, execute on many：把运动学约束提前到策略生成之前。7DoF 腕部分离拆成 4R 位置链 + 3R 球形腕，固定冗余角 qR 得到一族等效 3R 子链；det J(q)=0 与关节限位把关节空间切成 aspect，再按奇异分支拓扑分成六类非尖点结构。每个 aspect 内学一个关节空间动力系统（不是逐点复现轨迹），近边界时走 track-cycle 而不是停下。认证执行：离线 det J 分析 407 ms，在线 track-cycle 计算 702 μs。真机用 Neura Maira M / KUKA iiwa 7 / Duatic DynaArm 各自解析自己的边界，复现同一条装配线任务。",
+      quickOpen: "lessons/0051-北理工分享-运动学智能跨机器人技能迁移-1.html",
+      meta: ["2 节课", "~85 分钟", "运动学智能 / aspect / 认证执行"]
+    },
+    {
+      id: "shares-37",
+      groupId: "seminars",
+      kind: "分享",
+      title: "组内分享（系列 37）——隐私保护云端 MPC",
+      subtitle: "系列 37",
+      description: "第 0053-0054 课。钱李翔分享 Automatica 171 (2025) 111939（Zhang / Li / Wang / Li）：用仿射掩码把状态、输入连同整套模型一起换坐标，云端只看到 x̄、ū 与 f̄、ḡ。P-2 与 P-1 同解（Lemma 1，两边代价只差一个与决策无关的常数 ϱ），隐私性由候选集「基数无穷 + 直径无穷」两条构造性证明撑起；输出反馈把 y、x、u 三者同时做到 ∞-多样性（Theorem 2）。四旋翼算例累积代价 1.1091×10⁴、平均 0.0499 ms，对比同态加密的 2.9260 / 69.97 ms。作者自认三条边界：保护不了极点零点、未考虑不确定性、依赖变换参数保密。",
+      quickOpen: "lessons/0053-组内分享-钱李翔-云端MPC隐私保护-1.html",
+      meta: ["2 节课", "~85 分钟", "仿射掩码 / 隐私度量 / 云控 MPC"]
     }
   ],
     lessons: [
@@ -739,6 +759,42 @@ window.SHICLASS_DATA = {
       subtitle: "3D 点投影为 query · CoTracker2 保身份 · RANSAC-PnP 解旋转 · 式 (2)(3)(4) 手锚平移 · 图关系更新 · Table I/II/III 与 6.95 FPS · Object Retrieval 与 Teach & Repeat",
       duration: "35 min",
       tags: ["CoTracker2", "PnP", "手锚", "位姿跟踪", "组内分享"]
+    },
+    {
+      id: "0051",
+      collectionId: "shares-36",
+      path: "lessons/0051-北理工分享-运动学智能跨机器人技能迁移-1.html",
+      title: "一次示教，多机执行(1/2)：运动学智能与关节空间的结构分析",
+      subtitle: "LfD 与运动学智能的四行分野 · 7DoF 腕部分离 4R + 3R · 五个冗余角 qR 与两个失败值 · det J(q)=0 切出 aspect · 六类非尖点结构 · Track-cycle 五步",
+      duration: "45 min",
+      tags: ["运动学智能", "奇异性", "aspect", "Track-cycle", "北理工分享"]
+    },
+    {
+      id: "0052",
+      collectionId: "shares-36",
+      path: "lessons/0052-北理工分享-运动学智能跨机器人技能迁移-2.html",
+      title: "一次示教，多机执行(2/2)：关节空间动力系统与认证执行",
+      subtitle: "工作空间 ḋ=g(x) → 关节空间 q̇=g(q) · A/B/C 三段认证执行与耗时表 · 类别 I-IV 非冗余迁移 · Neura/KUKA/DynaArm 装配线 · 有逆解 ≠ 有安全路径",
+      duration: "40 min",
+      tags: ["动力系统", "认证执行", "增量学习", "真机实验", "北理工分享"]
+    },
+    {
+      id: "0053",
+      collectionId: "shares-37",
+      path: "lessons/0053-组内分享-钱李翔-云端MPC隐私保护-1.html",
+      title: "隐私保护云端 MPC(1/2)：两类攻击者与仿射掩码的等价重构",
+      subtitle: "算力缺口与 5G 的三条理由 · 同态加密 / 差分隐私 / 线性变换各差一格 · 窃听者与诚实但好奇的云 · P-1 与 P-2 · 掩码定义与六个系数配平 · Lemma 1 反证",
+      duration: "45 min",
+      tags: ["云控 MPC", "仿射掩码", "威胁模型", "Lemma 1", "组内分享"]
+    },
+    {
+      id: "0054",
+      collectionId: "shares-37",
+      path: "lessons/0054-组内分享-钱李翔-云端MPC隐私保护-2.html",
+      title: "隐私保护云端 MPC(2/2)：隐私度量的两条证明与四旋翼验证",
+      subtitle: "候选集与直径 · 基数无穷（伪造 P′/t′）· 直径无穷（t 差无界）· 输出反馈与 Theorem 2 · 68 个实数 / 三方案对比 · 图六的未解问题 · 作者自认三条边界",
+      duration: "40 min",
+      tags: ["隐私度量", "∞-多样性", "输出反馈", "四旋翼", "组内分享"]
     },
   ]
 };
